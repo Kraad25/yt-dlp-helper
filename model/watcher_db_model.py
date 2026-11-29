@@ -43,9 +43,14 @@ def initialize_database():
                     title TEXT NOT NULL,
                     url TEXT NOT NULL,
                     item_status TEXT NOT NULL
-                        CHECK (item_status IN ('new','queued','downloaded','ignored','removed_upstream')),
+                        CHECK (item_status IN (
+                            'new','queued','downloading','downloaded',
+                            'done','failed','ignored','removed_upstream')
+                        ),
                     thumbnail_url TEXT,
                     section_url TEXT NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT,
                     PRIMARY KEY (section_url, item_id),
                     FOREIGN KEY (section_url) REFERENCES watch_list(section_url) ON DELETE CASCADE
                 )

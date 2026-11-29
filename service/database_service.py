@@ -1,9 +1,18 @@
 import sqlite3
+
+from core.job_logger import JobLogger
+
 from model.watcher_db_model import db_transaction
+
+log = JobLogger("database")
+
+MAX_ATTEMPTS = 3
 
 ITEM_STATUS_NEW = "new"
 ITEM_STATUS_QUEUED = "queued"
+ITEM_STATUS_DOWNLOADING = "downloading"
 ITEM_STATUS_DOWNLOADED = "downloaded"
+ITEM_STATUS_FAILED = "failed"
 ITEM_STATUS_IGNORED = "ignored"
 ITEM_STATUS_REMOVED_UPSTREAM = "removed_upstream"
 
@@ -103,6 +112,81 @@ def set_item_status(section_url: str, item_id: str, status: str):
             "UPDATE items SET item_status = ? WHERE section_url = ? AND item_id = ?",
             (status, _clean_url(section_url), item_id),
         )
+
+## Queue actions
+def claim_next_item() -> dict | None:
+    try:
+        with db_transaction() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                """
+                SELECT items.*, watch_list.destination_path
+                FROM items
+                JOIN watch_list ON watch_list.section_url = items.section_url
+                WHERE items.item_status = ? AND watch_list.is_active = 1
+                ORDER BY items.rowid
+                LIMIT 1
+                """,
+                (ITEM_STATUS_QUEUED,),
+            ).fetchone()
+
+            if row is None:
+                return None
+
+            connection.execute(
+                "UPDATE items SET item_status = ? WHERE section_url = ? AND item_id = ?",
+                (ITEM_STATUS_DOWNLOADING, row["section_url"], row["item_id"]),
+            )
+            return dict(row)
+    except sqlite3.Error as e:
+        log.error('Claim Next Item Failed Error:"%s"', e)
+        return None
+
+def reset_interrupted_items() -> int:
+    try:
+        with db_transaction() as connection:
+            cursor = connection.execute(
+                "UPDATE items SET item_status = ? WHERE item_status = ?",
+                (ITEM_STATUS_QUEUED, ITEM_STATUS_DOWNLOADING),
+            )
+            if cursor.rowcount:
+                log.info("Interrupted Items Put Back In Line Count:%s", cursor.rowcount)
+            return cursor.rowcount
+    except sqlite3.Error as e:
+        log.error('Reset Interrupted Items Failed Error:"%s"', e)
+        return 0
+
+def record_item_failure(section_url: str, item_id: str, error: str) -> bool:
+    try:
+        with db_transaction() as connection:
+            connection.execute(
+                """
+                UPDATE items
+                SET attempts = attempts + 1,
+                    last_error = ?,
+                    item_status = CASE WHEN attempts + 1 >= ? THEN ? ELSE ? END
+                WHERE section_url = ? AND item_id = ?
+                """,
+                (error, MAX_ATTEMPTS, ITEM_STATUS_FAILED, ITEM_STATUS_QUEUED,
+                 _clean_url(section_url), item_id),
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Record Item Failure Failed Item:"%s" Error:"%s"', item_id, e)
+        return False
+
+def retry_failed_items() -> int:
+    try:
+        with db_transaction() as connection:
+            cursor = connection.execute(
+                "UPDATE items SET item_status = ?, attempts = 0, last_error = NULL WHERE item_status = ?",
+                (ITEM_STATUS_QUEUED, ITEM_STATUS_FAILED),
+            )
+            log.info("Failed Items Put Back In Line Count:%s", cursor.rowcount)
+            return cursor.rowcount
+    except sqlite3.Error as e:
+        log.error('Retry Failed Items Failed Error:"%s"', e)
+        return 0
 
 # Private Methods
 def _clean_url(url: str) -> str:
