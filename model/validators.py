@@ -42,13 +42,14 @@ class FolderValidator:
         return any(os.path.isdir(os.path.join(folder_path, f)) for f in os.listdir(folder_path))
 
 class WatcherValidator:
-    MIN_POLL_INTERVAL = 15
+    MIN_POLL_INTERVAL = 60
+    DEFAULT_POLL_INTERVAL = 1440
 
     ERROR_MESSAGES = {
         'url_missing': "Section URL must be an https YouTube link",
         'empty_display_name': "Provide a section/display name",
         'parent_folder_missing': "Destination's parent folder must exist",
-        'wrong_type': "Poll interval must be a whole number, at least 15",
+        'wrong_type_or_value': "Poll interval must be a whole number, at least {MIN_POLL_INTERVAL}",
     }
     
     @staticmethod
@@ -60,7 +61,7 @@ class WatcherValidator:
         if not WatcherValidator._has_destination_path(section_info["destination_path"]):
             return WatcherValidator.ERROR_MESSAGES['parent_folder_missing']
         if not WatcherValidator._is_poll_interval_int(section_info["poll_interval"]):
-            return WatcherValidator.ERROR_MESSAGES['wrong_type']
+            return WatcherValidator.ERROR_MESSAGES['wrong_type_or_value']
 
         return None
 

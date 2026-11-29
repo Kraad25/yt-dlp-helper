@@ -1,6 +1,9 @@
 from typing import Callable
 
+from view.quality_selector import QualitySelector
+
 from model.settings_model import SettingsModel
+from model.validators import WatcherValidator
 
 from service.encoder_test_service import EncoderTestService
 from service.update_service import UpdateService
@@ -22,6 +25,8 @@ class SettingsController:
     PARALLEL_DOWNLOAD_CHOICES = [1, 2, 3, 4]
     PARALLEL_TRANSCODING_CHOICES = [1, 2]
     DOWNLOAD_QUEUE_LIMIT_CHOICES = [50, 100, 200]
+    WATCH_MODES = ["mp3", "mp4"]
+    WATCH_DEFAULT_QUALITY = {"mp3": "192 kbps", "mp4": "720p"}
     
     def __init__(self):
         self._model = SettingsModel()
@@ -106,6 +111,54 @@ class SettingsController:
             update_status=on_status,
             on_done=lambda: self._finish_update(on_done),
         )
+        return True
+
+    # Public Methods: watch list defaults
+    def get_quality_choices(self, mode: str) -> list:
+        return QualitySelector.AUDIO_QUALITIES if mode == "mp3" else QualitySelector.VIDEO_QUALITIES
+
+    def get_watch_mode(self) -> str:
+        saved = self._model.get(SettingsModel.EXPLORE_FORMAT)
+        return saved if saved in self.WATCH_MODES else SettingsModel.DEFAULTS[SettingsModel.EXPLORE_FORMAT]
+
+    def get_watch_quality(self) -> str:
+        mode = self.get_watch_mode()
+        saved = self._model.get(SettingsModel.EXPLORE_QUALITY)
+        if saved in self.get_quality_choices(mode):
+            return saved
+        return self.WATCH_DEFAULT_QUALITY[mode]
+
+    def get_watch_poll_interval(self) -> int:
+        default = SettingsModel.DEFAULTS[SettingsModel.EXPLORE_POLL_INTERVAL]
+        try:
+            value = int(self._model.get(SettingsModel.EXPLORE_POLL_INTERVAL))
+        except (TypeError, ValueError):
+            return default
+        return value if value >= WatcherValidator.MIN_POLL_INTERVAL else default
+
+    def set_watch_mode(self, mode: str):
+        if mode not in self.WATCH_MODES:
+            log.warning('Watch Mode Not Changed, not allowed Value:"%s"', mode)
+            return
+        self._model.set(SettingsModel.EXPLORE_FORMAT, mode)
+        log.info("Watch Mode Changed To:%s", mode)
+
+    def set_watch_quality(self, quality: str):
+        if quality not in self.get_quality_choices(self.get_watch_mode()):
+            log.warning('Watch Quality Not Changed, not allowed Value:"%s"', quality)
+            return
+        self._model.set(SettingsModel.EXPLORE_QUALITY, quality)
+        log.info("Watch Quality Changed To:%s", quality)
+
+    def set_watch_poll_interval(self, value) -> bool:
+        try:
+            wanted = int(str(value).strip())
+        except ValueError:
+            return False
+        if wanted < WatcherValidator.MIN_POLL_INTERVAL:
+            return False
+        self._model.set(SettingsModel.EXPLORE_POLL_INTERVAL, wanted)
+        log.info("Watch Poll Interval Changed To:%s", wanted)
         return True
 
     # Private Methods

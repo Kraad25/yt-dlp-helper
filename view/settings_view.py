@@ -2,6 +2,8 @@ import customtkinter
 
 from view.base_view import BaseView
 
+from model.validators import WatcherValidator
+
 from controller.settings_controller import SettingsController
 
 class SettingsPage:
@@ -21,7 +23,7 @@ class SettingsView(BaseView):
     PARALLEL_TRANSCODING_CHOICES = [1, 2]
     DOWNLOAD_QUEUE_LIMIT_CHOICES = [50, 100, 200]
 
-    # Grid layout rows (General page)
+    # Grid layout rows
     ROW_TITLE = 0
     ROW_SUBTITLE = 1
     ROW_PANEL = 2
@@ -53,17 +55,19 @@ class SettingsView(BaseView):
         self._restart_button = None
         self._on_restart = None
 
+        self._watch_mode_var = customtkinter.StringVar(value="MP3")
+        self._watch_quality_var = customtkinter.StringVar(value="192 kbps")
+        self._watch_quality_menu = None
+        self._watch_interval_entry = None
+        self._watch_interval_error = None
+
         super().__init__(parent)
 
     # Public Methods
     def set_controllers(self, settings_controller: SettingsController):
         self._settings_controller = settings_controller
-        self._refresh_encoders()
-        self._refresh_queue_settings()
-        
-        self._settings_controller.detect_encoders(
-            on_done=self._thread_dispatcher.wrap(self._on_encoders_detected),
-        )
+
+        self._refresh_settings()
 
     def set_thread_dispatcher(self, dispatcher):
         self._thread_dispatcher = dispatcher      
@@ -160,8 +164,8 @@ class SettingsView(BaseView):
             self._restart_button,
         ) = self._create_general_page(content)
 
-        self._pages[SettingsPage.HOME] = self._create_placeholder_page(content, "Home View")
-        self._pages[SettingsPage.EXPLORE] = self._create_placeholder_page(content, "Explore View")
+        self._pages[SettingsPage.HOME] = self._create_home_page(content)
+        self._pages[SettingsPage.EXPLORE] = self._create_explore_page(content)         
 
         self._show_page(SettingsPage.GENERAL)
 
@@ -200,7 +204,7 @@ class SettingsView(BaseView):
 
         title = customtkinter.CTkLabel(
             page,
-            text="General",
+            text="General Settings",
             font=customtkinter.CTkFont(size=18, weight="bold"),
         )
         title.grid(row=self.ROW_TITLE, column=0, sticky="w", padx=30, pady=(20, 2))
@@ -235,10 +239,84 @@ class SettingsView(BaseView):
         scroll.grid_columnconfigure(0, weight=1)
 
         encoder_menu, redetect_button = self._create_encoder_section(scroll)
-        self._create_download_queue_section(scroll)
         update_button, update_status_label = self._create_updates_section(scroll)
 
         return page, encoder_menu, redetect_button, update_button, update_status_label, restart_button
+
+    def _create_home_page(self, parent):
+        page = customtkinter.CTkFrame(parent, fg_color="transparent")
+        page.grid(row=0, column=0, sticky="nsew")
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(self.ROW_PANEL, weight=1)
+
+        title = customtkinter.CTkLabel(
+            page,
+            text="Home Settings",
+            font=customtkinter.CTkFont(size=18, weight="bold"),
+        )
+        title.grid(row=self.ROW_TITLE, column=0, sticky="w", padx=30, pady=(20, 2))
+
+        subtitle = customtkinter.CTkLabel(
+            page,
+            text="Settings for Home view or Manual downloads",
+            font=customtkinter.CTkFont(size=12),
+            text_color="gray50",
+            anchor="w",
+            justify="left",
+            wraplength=560,
+        )
+        subtitle.grid(row=self.ROW_SUBTITLE, column=0, sticky="w", padx=30, pady=(0, 12))    
+
+        panel = customtkinter.CTkFrame(page, fg_color=("gray88", "gray19"), corner_radius=10)
+        panel.grid(row=self.ROW_PANEL, column=0, sticky="nsew", padx=30, pady=(0, 15))
+        panel.grid_columnconfigure(0, weight=1)
+        panel.grid_rowconfigure(0, weight=1)
+
+        scroll = customtkinter.CTkScrollableFrame(panel, fg_color="transparent")
+        scroll.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
+        scroll.grid_columnconfigure(0, weight=1)
+
+        self._create_home_download_queue_section(scroll)
+
+        return page
+
+    def _create_explore_page(self, parent):
+        page = customtkinter.CTkFrame(parent, fg_color="transparent")
+        page.grid(row=0, column=0, sticky="nsew")
+        page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(self.ROW_PANEL, weight=1)
+
+        title = customtkinter.CTkLabel(
+            page,
+            text="Explore View & Watcher Settings",
+            font=customtkinter.CTkFont(size=18, weight="bold"),
+        )
+        title.grid(row=self.ROW_TITLE, column=0, sticky="w", padx=30, pady=(20, 2))
+
+        subtitle = customtkinter.CTkLabel(
+            page,
+            text="Settings for Explore and Watcher downloads",
+            font=customtkinter.CTkFont(size=12),
+            text_color="gray50",
+            anchor="w",
+            justify="left",
+            wraplength=560,
+        )
+        subtitle.grid(row=self.ROW_SUBTITLE, column=0, sticky="w", padx=30, pady=(0, 12))    
+
+        panel = customtkinter.CTkFrame(page, fg_color=("gray88", "gray19"), corner_radius=10)
+        panel.grid(row=self.ROW_PANEL, column=0, sticky="nsew", padx=30, pady=(0, 15))
+        panel.grid_columnconfigure(0, weight=1)
+        panel.grid_rowconfigure(0, weight=1)
+
+        scroll = customtkinter.CTkScrollableFrame(panel, fg_color="transparent")
+        scroll.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
+        scroll.grid_columnconfigure(0, weight=1)
+
+        self._create_explore_watcher_download_queue_section(scroll)
+        self._create_watch_defaults_section(scroll)
+
+        return page
 
     def _create_encoder_section(self, parent):
         self._add_heading(parent, row=0, title="Encoder")
@@ -260,7 +338,7 @@ class SettingsView(BaseView):
 
         redetect_button = customtkinter.CTkButton(
             controls,
-            text="Re-detect",
+            text="Re-detect encoders",
             width=80,
             height=28,
             fg_color="transparent",
@@ -272,24 +350,29 @@ class SettingsView(BaseView):
 
         return encoder_menu, redetect_button
 
-    def _create_download_queue_section(self, parent):
+    def _create_home_download_queue_section(self, parent):
 
-        self._add_heading(parent, row=3, title="Download Queue")
+        self._add_heading(parent, row=1, title="Download Queue")
+        
+        self._create_fixed_row(parent, row=2, label_text="Home download workers", value_text="1 (fixed)")
+        self._create_fixed_row(parent, row=3, label_text="Home transcode workers", value_text="1 (fixed)")
+
+
+    def _create_explore_watcher_download_queue_section(self, parent):
+
+        self._add_heading(parent, row=1, title="Download Queue")
         hint = customtkinter.CTkLabel(
             parent,
             text="(Changes are applied after restart)",
             font=customtkinter.CTkFont(size=12, slant="italic"),
             text_color="gray50",
         )
-        hint.grid(row=3, column=1, sticky="e", padx=(0, 10), pady=(3, 0))
-
-        self._create_fixed_row(parent, row=4, label_text="Home download workers", value_text="1 (fixed)")
-        self._create_fixed_row(parent, row=5, label_text="Home transcode workers", value_text="1 (fixed)")
+        hint.grid(row=1, column=1, sticky="e", padx=(0, 10), pady=(3, 0))
 
         self._create_limit_row(
             parent, 
-            row=6, 
-            label_text="Explore download workers", 
+            row=2, 
+            label_text="Download workers", 
             variable=self._parallel_downloads_var, 
             values=self.PARALLEL_DOWNLOAD_CHOICES, 
             command=self._on_parallel_downloads_changed,
@@ -297,8 +380,8 @@ class SettingsView(BaseView):
 
         self._create_limit_row(
             parent, 
-            row=7, 
-            label_text="Explore transcode workers", 
+            row=3, 
+            label_text="Transcode workers", 
             variable=self._parallel_transcodes_var, 
             values=self.PARALLEL_TRANSCODING_CHOICES, 
             command=self._on_parallel_transcodes_changed,
@@ -306,16 +389,16 @@ class SettingsView(BaseView):
 
         self._create_limit_row(
             parent, 
-            row=8, 
-            label_text="Explore Queue limit", 
+            row=4, 
+            label_text="Download Queue limit", 
             variable=self._queue_limit_var, 
             values=self.DOWNLOAD_QUEUE_LIMIT_CHOICES, 
             command=self._on_queue_limit_changed,
         )
 
     def _create_updates_section(self, parent):
-        self._add_heading(parent, row=9, title="Updates")
-        self._add_setting_label(parent, row=10, label_text="yt-dlp & ffmpeg")
+        self._add_heading(parent, row=2, title="Updates")
+        self._add_setting_label(parent, row=3, label_text="yt-dlp & ffmpeg")
 
         update_button = customtkinter.CTkButton(
             parent,
@@ -324,7 +407,7 @@ class SettingsView(BaseView):
             height=28,
             command=self._on_update_clicked,
         )
-        update_button.grid(row=10, column=1, sticky="e", padx=(0, 10))
+        update_button.grid(row=3, column=1, sticky="e", padx=(0, 10))
 
         status_label = customtkinter.CTkLabel(
             parent,
@@ -335,9 +418,42 @@ class SettingsView(BaseView):
             justify="left",
             wraplength=480,
         )
-        status_label.grid(row=11, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 0))
+        status_label.grid(row=4, column=0, columnspan=2, sticky="w", padx=10, pady=(2, 0))
 
         return update_button, status_label
+
+    def _create_watch_defaults_section(self, parent):
+        self._add_heading(parent, row=5, title="Watch List Defaults")
+
+        self._create_limit_row(
+            parent, row=6, label_text="Default mode",
+            variable=self._watch_mode_var, values=["MP3", "MP4"],
+            command=self._on_watch_mode_changed, width=110,
+        )
+
+        self._watch_quality_menu = self._create_limit_row(
+            parent, row=7, label_text="Default quality",
+            variable=self._watch_quality_var, values=["192 kbps"],
+            command=self._on_watch_quality_changed, width=110,
+        )
+
+        self._add_setting_label(parent, row=8, label_text="Default poll interval")
+
+        interval_row = customtkinter.CTkFrame(parent, fg_color="transparent")
+        interval_row.grid(row=8, column=1, sticky="e", padx=(0, 10))
+
+        self._watch_interval_entry = customtkinter.CTkEntry(interval_row, width=70, height=28, justify="center")
+        self._watch_interval_entry.grid(row=0, column=0)
+        self._watch_interval_entry.bind("<Return>", self._on_watch_interval_committed)
+        self._watch_interval_entry.bind("<FocusOut>", self._on_watch_interval_committed)
+
+        minutes_label = customtkinter.CTkLabel(interval_row, text="minutes", font=customtkinter.CTkFont(size=12), text_color="gray50")
+        minutes_label.grid(row=0, column=1, padx=(6, 0))
+
+        self._watch_interval_error = customtkinter.CTkLabel(
+            parent, text="", font=customtkinter.CTkFont(size=12), text_color="#C0392B", anchor="w",
+        )
+        self._watch_interval_error.grid(row=9, column=0, columnspan=2, sticky="w", padx=10)
 
     def _add_heading(self, parent, row: int, title: str):
         heading = customtkinter.CTkLabel(parent, text=title, font=customtkinter.CTkFont(size=14, weight="bold"), text_color="gray50")
@@ -354,7 +470,7 @@ class SettingsView(BaseView):
         label = customtkinter.CTkLabel(text_frame, text=label_text, font=customtkinter.CTkFont(size=12, weight="bold"), anchor="w")
         label.grid(row=0, column=0, sticky="w")
     
-    def _create_limit_row(self, parent, row, label_text, variable, values, command):
+    def _create_limit_row(self, parent, row, label_text, variable, values, command, width=80):
         self._add_setting_label(parent, row, label_text)
 
         menu = customtkinter.CTkOptionMenu(
@@ -362,7 +478,7 @@ class SettingsView(BaseView):
             variable=variable,
             values=[str(value) for value in values],
             command=command,
-            width=80,
+            width=width,
             height=28,
             dynamic_resizing=False,
         )
@@ -376,25 +492,10 @@ class SettingsView(BaseView):
         value_label = customtkinter.CTkLabel(
             parent,
             text=value_text,
-            font=customtkinter.CTkFont(size=12),
+            font=customtkinter.CTkFont(size=13),
             text_color="gray50",
         )
         value_label.grid(row=row, column=1, sticky="e", padx=(0, 10))
-
-    def _create_placeholder_page(self, parent, name: str):
-        page = customtkinter.CTkFrame(parent, fg_color="transparent")
-        page.grid(row=0, column=0, sticky="nsew")
-        page.grid_columnconfigure(0, weight=1)
-
-        label = customtkinter.CTkLabel(
-            page,
-            text=f"{name} settings are coming in a later step.",
-            font=customtkinter.CTkFont(size=13, slant="italic"),
-            text_color="gray50",
-        )
-        label.grid(row=0, column=0, sticky="w", padx=30, pady=30)
-
-        return page
     
     # Helpers
     ## Setters
@@ -412,6 +513,16 @@ class SettingsView(BaseView):
 
     def _set_update_status(self, message: str):
         self._update_status_label.configure(text=message)
+
+    ## Settings
+    def _refresh_settings(self):
+        self._refresh_encoders()        
+        self._refresh_queue_settings()
+        self._refresh_watch_defaults()
+        
+        self._settings_controller.detect_encoders(
+            on_done=self._thread_dispatcher.wrap(self._on_encoders_detected),
+        )
 
     ## Encoder Settings
     def _refresh_encoders(self):
@@ -438,3 +549,30 @@ class SettingsView(BaseView):
     def _on_restart_clicked(self):
         if self._on_restart:
             self._on_restart()
+
+    ## Watcher Settings
+    def _on_watch_mode_changed(self, value: str):
+        self._settings_controller.set_watch_mode(value.lower())
+        self._refresh_watch_defaults()
+
+    def _on_watch_quality_changed(self, value: str):
+        self._settings_controller.set_watch_quality(value)
+
+    def _on_watch_interval_committed(self, event=None):
+        ok = self._settings_controller.set_watch_poll_interval(self._watch_interval_entry.get())
+        self._watch_interval_error.configure(text="" if ok else f"Enter an interval number, {WatcherValidator.MIN_POLL_INTERVAL} or more")
+        self._set_watch_interval_text(self._settings_controller.get_watch_poll_interval())
+
+    def _set_watch_interval_text(self, value: int):
+        self._watch_interval_entry.delete(0, "end")
+        self._watch_interval_entry.insert(0, str(value))
+
+    def _refresh_watch_defaults(self):
+        if not self._settings_controller:
+            return
+
+        mode = self._settings_controller.get_watch_mode()
+        self._watch_mode_var.set(mode.upper())
+        self._watch_quality_menu.configure(values=self._settings_controller.get_quality_choices(mode))
+        self._watch_quality_var.set(self._settings_controller.get_watch_quality())
+        self._set_watch_interval_text(self._settings_controller.get_watch_poll_interval())

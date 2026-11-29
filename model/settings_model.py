@@ -17,6 +17,7 @@ class SettingsModel:
     HOME_ENCODER = "home.encoder"
 
     EXPLORE_ENCODER = "explore.encoder"
+    EXPLORE_QUALITY = "explore.quality"
     EXPLORE_AUTO_DOWNLOAD = "explore.auto_download"
     EXPLORE_POLL_INTERVAL = "explore.poll_interval"
     EXPLORE_FORMAT = "explore.format"
@@ -31,9 +32,11 @@ class SettingsModel:
         HOME_ENCODER: None,
         
         EXPLORE_ENCODER: None,
+        
         EXPLORE_AUTO_DOWNLOAD: False,
-        EXPLORE_POLL_INTERVAL: WatcherValidator.MIN_POLL_INTERVAL,
+        EXPLORE_POLL_INTERVAL: WatcherValidator.DEFAULT_POLL_INTERVAL,
         EXPLORE_FORMAT: "mp3",
+        EXPLORE_QUALITY: "192 kbps",
     }
 
     def __init__(self):
