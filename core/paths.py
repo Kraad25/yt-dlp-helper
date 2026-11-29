@@ -4,7 +4,7 @@ from pathlib import Path
 
 APP_NAME = "MediaDownloader"
 
-def install_dir()->Path: #ffmpeg,libs/(things the updater replaces)
+def install_dir()->Path: #ffmpeg,libs
     return Path(sys.executable).parent if getattr(sys,"frozen",False)\
         else Path(__file__).resolve().parent.parent
 
@@ -17,7 +17,11 @@ def user_data_dir()->Path: #DB,config,caches,logs (writable, survives upgrades)
     p.mkdir(parents=True,exist_ok=True)
     return p
 
+def libs_directory() -> Path:
+    return install_dir() / "libs"
+
 def ffmpeg_directory() -> Path:
-    if getattr(sys, "frozen", False):
-        return install_dir() / "_internal" / "ffmpeg"
     return install_dir() / "ffmpeg"
+
+def staging_directory() -> Path:
+    return install_dir() / "staging"

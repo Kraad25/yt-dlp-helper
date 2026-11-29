@@ -50,6 +50,9 @@ class SettingsView(BaseView):
         self._update_button = None
         self._update_status_label = None
 
+        self._restart_button = None
+        self._on_restart = None
+
         super().__init__(parent)
 
     # Public Methods
@@ -63,7 +66,14 @@ class SettingsView(BaseView):
         )
 
     def set_thread_dispatcher(self, dispatcher):
-        self._thread_dispatcher = dispatcher        
+        self._thread_dispatcher = dispatcher      
+
+    def set_restart_callback(self, callback):
+        self._on_restart = callback
+
+    def show_startup_notice(self, message: str | None):
+        if message:
+            self._set_update_status(message)
 
     # Event Handlers
     def _on_general_encoder_changed(self, name: str):
@@ -147,6 +157,7 @@ class SettingsView(BaseView):
             self._redetect_button,
             self._update_button,
             self._update_status_label,
+            self._restart_button,
         ) = self._create_general_page(content)
 
         self._pages[SettingsPage.HOME] = self._create_placeholder_page(content, "Home View")
@@ -205,6 +216,15 @@ class SettingsView(BaseView):
         )
         subtitle.grid(row=self.ROW_SUBTITLE, column=0, sticky="w", padx=30, pady=(0, 12))
 
+        restart_button = customtkinter.CTkButton(
+            page,
+            text="Restart now",
+            width=80,
+            height=28,
+            command=self._on_restart_clicked,
+        )
+        restart_button.grid(row=self.ROW_SUBTITLE, column=0, sticky="e", padx=(0, 30), pady=(0, 12))    
+
         panel = customtkinter.CTkFrame(page, fg_color=("gray88", "gray19"), corner_radius=10)
         panel.grid(row=self.ROW_PANEL, column=0, sticky="nsew", padx=30, pady=(0, 15))
         panel.grid_columnconfigure(0, weight=1)
@@ -218,7 +238,7 @@ class SettingsView(BaseView):
         self._create_download_queue_section(scroll)
         update_button, update_status_label = self._create_updates_section(scroll)
 
-        return page, encoder_menu, redetect_button, update_button, update_status_label
+        return page, encoder_menu, redetect_button, update_button, update_status_label, restart_button
 
     def _create_encoder_section(self, parent):
         self._add_heading(parent, row=0, title="Encoder")
@@ -309,7 +329,7 @@ class SettingsView(BaseView):
         status_label = customtkinter.CTkLabel(
             parent,
             text="",
-            font=customtkinter.CTkFont(size=11, slant="italic"),
+            font=customtkinter.CTkFont(size=12, slant="italic"),
             text_color="gray50",
             anchor="w",
             justify="left",
@@ -388,7 +408,7 @@ class SettingsView(BaseView):
         if busy:
             self._update_button.configure(state="disabled", text="Updating...")
         else:
-            self._update_button.configure(state="normal", text="Update yt-dlp & ffmpeg")
+            self._update_button.configure(state="normal", text="Update")
 
     def _set_update_status(self, message: str):
         self._update_status_label.configure(text=message)
@@ -414,3 +434,7 @@ class SettingsView(BaseView):
         self._parallel_downloads_var.set(str(self._settings_controller.get_parallel_downloads()))
         self._parallel_transcodes_var.set(str(self._settings_controller.get_parallel_transcodes()))
         self._queue_limit_var.set(str(self._settings_controller.get_queue_limit()))
+
+    def _on_restart_clicked(self):
+        if self._on_restart:
+            self._on_restart()

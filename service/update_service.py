@@ -9,7 +9,7 @@ import json
 
 from typing import Callable
 
-from core.paths import install_dir, ffmpeg_directory
+from core.paths import install_dir, ffmpeg_directory, staging_directory, libs_directory
 from core.job_logger import JobLogger, job_ids
 
 version_log = JobLogger("version")
@@ -17,9 +17,12 @@ version_log = JobLogger("version")
 class UpdateService:
     def __init__(self):
         self._app_root = install_dir()
-        self._libs_dir = self._app_root / "libs"
-        self._python_exe = self._app_root / "python-embed" / "python.exe"
+        self._staging_dir = staging_directory()
         self._ffmpeg_dir = ffmpeg_directory()
+        self._libs_dir = libs_directory()
+
+        self._python_exe = self._app_root / "python-embed" / "python.exe"
+        self._staged_ffmpeg_dir = self._staging_dir / "ffmpeg"
 
         self._PYPI_URL = "https://pypi.org/pypi/yt-dlp/json"
         self._FFMPEG_API_URL = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
@@ -30,6 +33,20 @@ class UpdateService:
     def update_program(self, update_status: Callable, on_done: Callable = lambda: None):
         thread = threading.Thread(target=self._run_update_sequence, args=(update_status, on_done), daemon=True)
         thread.start()
+
+    def is_restart_needed(self) -> bool:
+        if self._get_staged_ffmpeg_stamp() is not None:
+            return True
+
+        installed = self._get_installed_ytdlp_version()
+        if not installed:
+            return False
+
+        try:
+            return self._parse_version(installed) > self._parse_version(self.get_ytdlp_version())
+        except ValueError as e:
+            version_log.warning('Restart Check Could Not Compare yt-dlp Versions Error:"%s"', e)
+            return False
 
     def get_ytdlp_version(self) -> str:
         import yt_dlp.version
@@ -92,6 +109,25 @@ class UpdateService:
         except OSError as e:
             version_log.warning('ffmpeg Build Stamp Unreadable Path:"%s" Error:"%s"', path, e)
             return None
+
+    def _get_staged_ffmpeg_stamp(self) -> str | None:
+        path = self._staged_ffmpeg_dir / "ffmpeg_build.txt"
+        try:
+            return path.read_text().strip()
+        except FileNotFoundError:
+            return None
+        except OSError as e:
+            version_log.warning('ffmpeg Staged Stamp Unreadable Path:"%s" Error:"%s"', path, e)
+            return None
+
+    def _verify_ffmpeg(self, folder) -> None:
+        for name in ("ffmpeg.exe", "ffprobe.exe"):
+            result = subprocess.run(
+                [str(folder / name), "-version"], capture_output=True, timeout=15,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            )
+            if result.returncode != 0:
+                raise RuntimeError(f"{name} did not run after download")
     
     def _update_yt_dlp(self, update_status: Callable, log: JobLogger) -> str | None:
         update_status("Checking for yt-dlp updates")
@@ -164,47 +200,59 @@ class UpdateService:
             log.error('ffmpeg Update Check Failed Error:"%s"', e)
             update_status(f"Couldn't check for ffmpeg updates: {e}")
             return None
-        
-        installed_stamp = self._get_installed_ffmpeg_stamp()        
-        log.info('Checking ffmpeg Installed Build:"%s" Latest Build:"%s"', installed_stamp, latest_stamp)
+
+        installed_stamp = self._get_installed_ffmpeg_stamp()
+        staged_stamp = self._get_staged_ffmpeg_stamp()
+        log.info(
+            'Checking ffmpeg Installed Build:"%s" Staged Build:"%s" Latest Build:"%s"',
+            installed_stamp, staged_stamp, latest_stamp,
+        )
 
         if latest_stamp == installed_stamp:
             log.info("ffmpeg Up To Date")
+            shutil.rmtree(self._staged_ffmpeg_dir, ignore_errors=True)
             return "ffmpeg is up to date"
+
+        if latest_stamp == staged_stamp:
+            log.info("ffmpeg Update Already Staged")
+            return "ffmpeg update is ready, restart to apply"
 
         update_status("Downloading new ffmpeg build...")
         log.info("Downloading New ffmpeg Build")
         download_url = f"https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/{self._FFMPEG_ASSET}"
-        tmp_zip = self._app_root / "ffmpeg_update.zip"
+        tmp_zip = self._staging_dir / "ffmpeg_update.zip"
 
         try:
+            self._staging_dir.mkdir(parents=True, exist_ok=True)
+            shutil.rmtree(self._staged_ffmpeg_dir, ignore_errors=True)
+            self._staged_ffmpeg_dir.mkdir(exist_ok=True)
+            
             with urllib.request.urlopen(download_url, timeout=30) as response, open(tmp_zip, "wb") as out:
                 shutil.copyfileobj(response, out)
 
             with zipfile.ZipFile(tmp_zip, "r") as zf:
                 names = zf.namelist()
-
                 ffmpeg_entry = next((n for n in names if n.endswith("bin/ffmpeg.exe")), None)
                 ffprobe_entry = next((n for n in names if n.endswith("bin/ffprobe.exe")), None)
 
                 if not ffmpeg_entry or not ffprobe_entry:
                     raise RuntimeError("ffmpeg.exe or ffprobe.exe missing inside the archive")
 
-                self._ffmpeg_dir.mkdir(parents=True, exist_ok=True)
                 for entry, target_name in [(ffmpeg_entry, "ffmpeg.exe"), (ffprobe_entry, "ffprobe.exe")]:
-                    with zf.open(entry) as src, open(self._ffmpeg_dir / target_name, "wb") as dst:
+                    with zf.open(entry) as src, open(self._staged_ffmpeg_dir / target_name, "wb") as dst:
                         shutil.copyfileobj(src, dst)
 
             tmp_zip.unlink()
-            (self._ffmpeg_dir / "ffmpeg_build.txt").write_text(latest_stamp)
-            log.info('ffmpeg Installed Build:"%s"', latest_stamp)
-            return "ffmpeg re-downloaded"
-        
+            self._verify_ffmpeg(self._staged_ffmpeg_dir)
+            (self._staged_ffmpeg_dir / "ffmpeg_build.txt").write_text(latest_stamp)
+
+            return "ffmpeg update is ready, restart to apply"
+
         except Exception as e:
-            log.error('ffmpeg Install Failed Error:"%s"', e)
-            if tmp_zip.exists():
-                tmp_zip.unlink()
-            update_status(f"ffmpeg Update Failed: {str(e)}")
+            log.error('ffmpeg Staging Failed Error:"%s"', e)
+            tmp_zip.unlink(missing_ok=True)
+            shutil.rmtree(self._staged_ffmpeg_dir, ignore_errors=True)
+            update_status(f"ffmpeg Update Failed: {e}")
             return None
         
     def _run_update_sequence(self, update_status: Callable, on_done: Callable) -> None:

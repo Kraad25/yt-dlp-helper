@@ -26,6 +26,7 @@
 *.db-shm
 dist/
 libs/
+staging/
 python-embed/
 data/
 config/

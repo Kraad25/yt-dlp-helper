@@ -1,22 +1,23 @@
 import sys
+import subprocess
 import logging
 from pathlib import Path
 
 from core.app_logger import AppLogger
+from core.update_applier import apply_staged_ffmpeg
+from core.paths import libs_directory
 
 app_logger = AppLogger()
 app_logger.setup_logging()
 app_logger.install_crash_handlers()
 
 def _bootstrap_libs_path():
-    if getattr(sys, "frozen", False):
-        app_root = Path(sys.executable).resolve().parent
-    else:
-        app_root = Path(__file__).resolve().parent
-    libs_dir = app_root / "libs"
+    libs_dir = libs_directory()
     sys.path.insert(0, str(libs_dir))
 
 _bootstrap_libs_path()
+
+update_waiting_message = apply_staged_ffmpeg()
 
 import tkinter as tk
 from tkinter import messagebox
@@ -152,7 +153,9 @@ class App:
             folder_controller=self._explore_folder_controller,
         )
 
-        self._settings_view.set_controllers(self._settings_controller)        
+        self._settings_view.set_controllers(self._settings_controller)  
+        self._settings_view.set_restart_callback(self._restart_app)
+        self._settings_view.show_startup_notice(update_waiting_message)      
 
     # Views
     def _show_home(self):
@@ -185,6 +188,15 @@ class App:
             "See that repository for full licensing information."
         )
 
+    def _restart_app(self):
+        if getattr(sys, "frozen", False):
+            command = [sys.executable]
+        else:
+            command = [sys.executable, str(Path(__file__).resolve())]
+
+        logging.getLogger("app").info("app restart requested")
+        subprocess.Popen(command)
+        self.root.destroy()
 
 if __name__ == "__main__":
     app = App()

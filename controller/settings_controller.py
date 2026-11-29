@@ -94,6 +94,9 @@ class SettingsController:
         self._set_choice("Queue Limit", SettingsModel.GENERAL_QUEUE_LIMIT, value, self.DOWNLOAD_QUEUE_LIMIT_CHOICES)
 
     # Public Methods: updates
+    def is_restart_needed(self) -> bool:
+        return self._update_service.is_restart_needed()
+    
     def check_for_updates(self, on_status: Callable, on_done: Callable) -> bool:
         if self._updating:
             return False
@@ -111,6 +114,7 @@ class SettingsController:
 
     def _finish_update(self, on_done: Callable):
         self._updating = False
+        log.info("Update Finished Restart Needed:%s", self.is_restart_needed())
         on_done()
 
     def _store_encoders(self, encoders: list):
