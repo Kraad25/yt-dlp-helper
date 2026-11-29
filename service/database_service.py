@@ -13,6 +13,7 @@ ITEM_STATUS_QUEUED = "queued"
 ITEM_STATUS_DOWNLOADING = "downloading"
 ITEM_STATUS_DOWNLOADED = "downloaded"
 ITEM_STATUS_FAILED = "failed"
+ITEM_STATUS_DONE = "done"
 ITEM_STATUS_IGNORED = "ignored"
 ITEM_STATUS_REMOVED_UPSTREAM = "removed_upstream"
 
@@ -51,67 +52,93 @@ def add_watch_with_items(section_info: dict, items: list[dict]):
                 rows,
             )
         return True
+    
     except sqlite3.IntegrityError:
+        log.info('Watch Not Added, already exists Url:"%s"', section_url)
+        return False
+    except sqlite3.Error as e:
+        log.error('Add Watch Failed Url:"%s" Error:"%s"', section_url, e)
         return False
 
 ## Getters
 def get_watch_list() -> list[dict]:
-    with db_transaction() as connection:
-        cursor = connection.cursor()
-        cursor.execute(
-            "SELECT * FROM watch_list"
-        )
-        rows = cursor.fetchall()
-        return [dict(row) for row in rows]
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute("SELECT * FROM watch_list").fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as e:
+        log.error('Get Watch List Failed Error:"%s"', e)
+        return []
 
 def get_active_or_paused_watch_list(is_active: bool) -> list[dict]:
-    with db_transaction() as connection:
-        cursor = connection.cursor()
-        cursor.execute(
-            "SELECT * FROM watch_list WHERE is_active = ?", (is_active,)
-        )
-        rows = cursor.fetchall()
-        return [dict(row) for row in rows]
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute(
+                "SELECT * FROM watch_list WHERE is_active = ?", (is_active,)
+            ).fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as e:
+        log.error('Get Active Or Paused Watch List Failed Error:"%s"', e)
+        return []
 
 def get_poll_interval_mins() -> list[dict]:
-    with db_transaction() as connection:
-        rows = connection.execute(
-            "SELECT section_url, poll_interval_min FROM watch_list WHERE is_active = TRUE"
-        ).fetchall()
-        return [dict(row) for row in rows]
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute(
+                "SELECT section_url, poll_interval_min FROM watch_list WHERE is_active = TRUE"
+            ).fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as e:
+        log.error('Get Poll Intervals Failed Error:"%s"', e)
+        return []
 
 def get_items_by_section(section_url: str) -> list[dict]:
-    with db_transaction() as connection:
-        cursor = connection.cursor()
-
-        cursor.execute(
-            "SELECT * FROM items WHERE section_url = ?", (_clean_url(section_url),)
-        )
-
-        rows = cursor.fetchall()
-        return [dict(row) for row in rows]
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute(
+                "SELECT * FROM items WHERE section_url = ?", (_clean_url(section_url),)
+            ).fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as e:
+        log.error('Get Items By Section Failed Url:"%s" Error:"%s"', section_url, e)
+        return []
 
 def is_watching(section_url: str) -> bool:
-    with db_transaction() as connection:
-        row = connection.execute(
-            "SELECT 1 FROM watch_list WHERE section_url = ?",
-            (_clean_url(section_url),),
-        ).fetchone()
-        return row is not None
-    
-## Setters
-def set_watch_active(section_url: str, is_active: bool):
-    with db_transaction() as connection:
-        connection.execute(
-            "UPDATE watch_list SET is_active = ? WHERE section_url = ?", (is_active, _clean_url(section_url)),
-        )
+    try:
+        with db_transaction() as connection:
+            row = connection.execute(
+                "SELECT 1 FROM watch_list WHERE section_url = ?",
+                (_clean_url(section_url),),
+            ).fetchone()
+            return row is not None
+    except sqlite3.Error as e:
+        log.error('Is Watching Check Failed, treating as watched Url:"%s" Error:"%s"', section_url, e)
+        return True
 
-def set_item_status(section_url: str, item_id: str, status: str):
-    with db_transaction() as connection:
-        connection.execute(
-            "UPDATE items SET item_status = ? WHERE section_url = ? AND item_id = ?",
-            (status, _clean_url(section_url), item_id),
-        )
+## Setters
+def set_watch_active(section_url: str, is_active: bool) -> bool:
+    try:
+        with db_transaction() as connection:
+            connection.execute(
+                "UPDATE watch_list SET is_active = ? WHERE section_url = ?",
+                (is_active, _clean_url(section_url)),
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Set Watch Active Failed Url:"%s" Error:"%s"', section_url, e)
+        return False
+
+def set_item_status(section_url: str, item_id: str, status: str) -> bool:
+    try:
+        with db_transaction() as connection:
+            connection.execute(
+                "UPDATE items SET item_status = ? WHERE section_url = ? AND item_id = ?",
+                (status, _clean_url(section_url), item_id),
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Set Item Status Failed Item:"%s" Error:"%s"', item_id, e)
+        return False
 
 ## Queue actions
 def claim_next_item() -> dict | None:
