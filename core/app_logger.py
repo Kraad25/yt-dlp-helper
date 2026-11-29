@@ -3,7 +3,7 @@ import logging
 import threading
 from logging.handlers import RotatingFileHandler
 
-from core.paths import user_data_dir
+from core.paths import user_data_dir, LOG_FILE_NAME
 
 class AppLogger:
         
@@ -23,7 +23,7 @@ class AppLogger:
             log_dir = user_data_dir() / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
             handler = RotatingFileHandler(
-                log_dir / "app.log",
+                log_dir / LOG_FILE_NAME,
                 maxBytes=self.MAX_BYTES,
                 backupCount=self.BACKUP_COUNT,
                 encoding="utf-8",

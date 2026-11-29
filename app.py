@@ -1,3 +1,4 @@
+import os
 import sys
 import subprocess
 import logging
@@ -5,7 +6,7 @@ from pathlib import Path
 
 from core.app_logger import AppLogger
 from core.update_applier import apply_staged_ffmpeg
-from core.paths import libs_directory
+from core.paths import libs_directory, user_data_dir, resource_dir
 
 app_logger = AppLogger()
 app_logger.setup_logging()
@@ -24,7 +25,6 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from core.ui_thread_dispatcher import UiThreadDispatcher
-from core.paths import resource_dir
 
 from view.theme import AppTheme
 from view.home_view import HomeView
@@ -113,10 +113,14 @@ class App:
         self._file_menu.add_separator()        
         self._file_menu.add_command(label="Exit", command=self.root.destroy)
 
+        # About
         menubar.add_command(label="About", command=self._show_about)
 
-        # Settings submenu
+        # Settings
         menubar.add_command(label="Settings", command=self._show_settings)
+
+        # Log
+        menubar.add_command(label="Logs", command=self._show_log)
 
         self.root.configure(menu=menubar)
 
@@ -188,6 +192,14 @@ class App:
             "See that repository for full licensing information."
         )
 
+    # Show log
+    def _show_log(self):
+        log_dir = user_data_dir() / "logs"
+        if not log_dir.is_dir():
+            messagebox.showinfo("Logs", "No log folder yet.")
+            return
+        os.startfile(log_dir)
+        
     def _restart_app(self):
         if getattr(sys, "frozen", False):
             command = [sys.executable]

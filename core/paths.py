@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "MediaDownloader"
+LOG_FILE_NAME = "app.log"
 
 def install_dir()->Path: #ffmpeg,libs
     return Path(sys.executable).parent if getattr(sys,"frozen",False)\
