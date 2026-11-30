@@ -35,8 +35,10 @@ class ExploreController:
         self._youtube_service = YoutubeService(ffmpeg_dir)
         self._thumbnail_service = ThumbnailService()
         self._validator = WatcherValidator
-        self._download_controller = download_controller
         self._error = ErrorHandlingService()
+
+        self._download_controller = download_controller
+        self._settings_controller = settings_controller
 
         self._section_url = ""
         self._section_offset = 0
@@ -138,24 +140,31 @@ class ExploreController:
         self._cover_pool.submit(task)
 
     
-    def start_watch(self, section_name, destination, auto_download, poll_interval, on_ready: Callable, on_error: Callable = None):
+    def start_watch(self, section_name, destination, auto_download, poll_interval, mode, quality, on_ready: Callable, on_error: Callable = None):
         if is_watching(self._section_url):
             watch_log.info('Section Already In Watch List Url:"%s"', self._section_url)
             return "Already in your watch list"
+        
+        if mode is None or quality is None:
+            mode = self._settings_controller.get_watch_mode()
+            quality = self._settings_controller.get_watch_quality()
+        poll_interval = poll_interval or self._settings_controller.get_watch_poll_interval()        
         
         self._pending_watch = {
             "section_url": self._section_url,
             "section_name": section_name,
             "destination_path": destination,
             "auto_download": auto_download,
-            "poll_interval": poll_interval or WatcherValidator.MIN_POLL_INTERVAL,
+            "poll_interval": poll_interval,
+            "mode": mode,
+            "quality": quality,
         }
 
         self._pending_items = []
 
         watch_log.info(
-            'Adding Section To Watch List Name:"%s" Url:"%s" AutoDownload:%s Interval:%s',
-            section_name, self._section_url, auto_download, self._pending_watch["poll_interval"],
+            'Adding Section To Watch List Name:"%s" Url:"%s" AutoDownload:%s Interval:%s Mode:%s Quality:%s',
+            section_name, self._section_url, auto_download, poll_interval, mode, quality,
         )
 
         threading.Thread(
@@ -212,7 +221,7 @@ class ExploreController:
         if not self._queue.add_job(job):
             job.log.warning("Queue Full, job refused")
             update_status("Queue is full, try again later")
-            return False
+        return False
 
         update_status("Added to download queue")
         return True

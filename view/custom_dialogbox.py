@@ -4,26 +4,35 @@ from tkinter import filedialog
 
 from model.validators import WatcherValidator
 
+from view.quality_selector import QualitySelector
+
 CHECKED = "☑"
 UNCHECKED = "☐"
 
 class AddWatchChannelDialog(customtkinter.CTkToplevel):
-    def __init__(self, parent, channel_name, section_title, default_destination, on_confirm):
+    def __init__(self, parent, channel_name, section_title, default_destination, default_download_text, default_poll_interval, on_confirm):
         super().__init__(parent)
 
         self._dialog_box_height: int = 100
         self._dialog_box_width: int = 420
 
         self._on_confirm = on_confirm
+        self._default_download_text = default_download_text
+        self._default_poll_interval = default_poll_interval
 
         self._display_name_entry = None
         self._destination_entry = None
-        self._error_label = None
+        self._mp3_radio = None
+        self._mp4_radio = None
+        self._quality_selector = None
         self._custom_interval_entry = None
-        self._cancel_button = None
         self._next_button = None
+        self._cancel_button = None
+        self._error_label = None
 
         self._auto_download_var = customtkinter.StringVar(value="off")
+        self._custom_mode_var = customtkinter.StringVar(value="mp3")
+        self._download_as_var = customtkinter.StringVar(value="default")
         self._interval_mode_var = customtkinter.StringVar(value="default")
 
 
@@ -51,6 +60,12 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
         destination = self._destination_entry.get().strip()
         auto_download = self._auto_download_var.get() == "on"
         poll_interval = None
+        mode = None
+        quality = None
+
+        if self._download_as_var.get() == "custom":
+            mode = self._custom_mode_var.get()
+            quality = self._quality_selector.get_value()
 
         if self._interval_mode_var.get() == "custom":
             poll_interval = self._custom_interval_entry.get().strip()
@@ -64,7 +79,7 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
 
         self.withdraw()
         self.after(200, self.destroy)
-        self._on_confirm(display_name, destination, auto_download, poll_interval)
+        self._on_confirm(display_name, destination, auto_download, poll_interval, mode, quality)
 
     
     # Private Methods
@@ -98,12 +113,13 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
         self._display_name_entry = self._request_display_name(channel_name, section_title)
         self._destination_entry, self.browse_button = self._request_destination_folder(default_destination)
 
+        self._request_download_as()
         self._request_download_choice()
 
         self._custom_interval_entry = self._request_poll_interval()
 
         self._error_label = customtkinter.CTkLabel(self, text="", text_color="#C0392B", wraplength=380, justify="left")
-        self._error_label.grid(row=9, column=0, sticky="w", padx=20)
+        self._error_label.grid(row=12, column=0, sticky="w", padx=20)
 
         self._cancel_button, self._next_button = self._add_navigation_buttons()        
 
@@ -136,18 +152,65 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
 
         return destination_entry, browse_button
 
+    def _request_download_as(self):
+        customtkinter.CTkLabel(self, text="Download as", text_color="gray50").grid(row=5, column=0, sticky="w", padx=20)
+
+        choice_row = customtkinter.CTkFrame(self, fg_color="transparent")
+        choice_row.grid(row=6, column=0, sticky="w", padx=20, pady=(2, 6))
+
+        default_button = customtkinter.CTkRadioButton(
+            choice_row, text=f"Default ({self._default_download_text})",
+            variable=self._download_as_var, value="default", command=self._on_download_as_change,
+        )
+        default_button.pack(side="left", padx=(0, 15))
+
+        custom_button = customtkinter.CTkRadioButton(
+            choice_row, text="Custom",
+            variable=self._download_as_var, value="custom", command=self._on_download_as_change,
+        )
+        custom_button.pack(side="left")
+
+        custom_row = customtkinter.CTkFrame(self, fg_color="transparent")
+        custom_row.grid(row=7, column=0, sticky="w", padx=20, pady=(0, 15))
+
+        self._mp3_radio = customtkinter.CTkRadioButton(
+            custom_row, text="MP3", variable=self._custom_mode_var, value="mp3",
+            command=self._on_custom_mode_change, state="disabled",
+        )
+        self._mp3_radio.pack(side="left", padx=(0, 10))
+
+        self._mp4_radio = customtkinter.CTkRadioButton(
+            custom_row, text="MP4", variable=self._custom_mode_var, value="mp4",
+            command=self._on_custom_mode_change, state="disabled",
+        )
+        self._mp4_radio.pack(side="left", padx=(0, 15))
+
+        self._quality_selector = QualitySelector(custom_row, width=110)
+        self._quality_selector.widget.configure(state="disabled")
+        self._quality_selector.widget.pack(side="left")
+
+    def _on_download_as_change(self):
+        state = "normal" if self._download_as_var.get() == "custom" else "disabled"
+        self._mp3_radio.configure(state=state)
+        self._mp4_radio.configure(state=state)
+        self._quality_selector.widget.configure(state=state)
+        self._error_label.configure(text="")
+
+    def _on_custom_mode_change(self):
+        self._quality_selector.switch_mode(self._custom_mode_var.get())
+
     def _request_download_choice(self):
-        auto_download = customtkinter.CTkLabel(self, text="Auto-download", text_color="gray50").grid(row=5, column=0, sticky="w", padx=20)
+        auto_download = customtkinter.CTkLabel(self, text="Auto-download", text_color="gray50").grid(row=8, column=0, sticky="w", padx=20)
         auto_row = customtkinter.CTkFrame(self, fg_color="transparent")
-        auto_row.grid(row=6, column=0, sticky="w", padx=20, pady=(2, 15))
+        auto_row.grid(row=9, column=0, sticky="w", padx=20, pady=(2, 15))
 
         off_button = customtkinter.CTkRadioButton(auto_row, text="Off", variable=self._auto_download_var, value="off").pack(side="left", padx=(0, 15))
         on_button = customtkinter.CTkRadioButton(auto_row, text="On", variable=self._auto_download_var, value="on").pack(side="left")
 
     def _request_poll_interval(self):
-        poll_interval = customtkinter.CTkLabel(self, text="Poll interval", text_color="gray50").grid(row=7, column=0, sticky="w", padx=20)
+        poll_interval = customtkinter.CTkLabel(self, text="Poll interval", text_color="gray50").grid(row=10, column=0, sticky="w", padx=20)
         interval_row = customtkinter.CTkFrame(self, fg_color="transparent")
-        interval_row.grid(row=8, column=0, sticky="w", padx=20, pady=(2, 15))
+        interval_row.grid(row=11, column=0, sticky="w", padx=20, pady=(2, 15))
 
         default_option_button = customtkinter.CTkRadioButton(interval_row, text="Default", variable=self._interval_mode_var, value="default", command=self._on_interval_mode_change,)
         default_option_button.pack(side="left", padx=(0, 15))
@@ -162,7 +225,7 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
 
     def _add_navigation_buttons(self):
         btn_row = customtkinter.CTkFrame(self, fg_color="transparent")
-        btn_row.grid(row=10, column=0, sticky="ew", padx=20, pady=(10, 20))
+        btn_row.grid(row=13, column=0, sticky="ew", padx=20, pady=(10, 20))
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         cancel_button = customtkinter.CTkButton(btn_row, text="Cancel", fg_color="transparent", border_width=1, command=self.destroy)

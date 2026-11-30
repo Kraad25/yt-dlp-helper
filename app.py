@@ -148,6 +148,10 @@ class App:
         self._explore_folder_controller = FolderController(EXPLORE_DOWNLOAD_DIR_KEY, self._explorer_view.set_base_folder_path)
 
     def _wire_controllers_to_views(self):
+        self._settings_view.set_controllers(self._settings_controller)
+        self._settings_view.set_restart_callback(self._restart_app)
+        self._settings_view.show_startup_notice(update_waiting_message)
+
         self._home_view.set_controllers(
             download_controller=self._download_controller,
             folder_controller=self._folder_controller,
@@ -155,11 +159,8 @@ class App:
         self._explorer_view.set_controllers(
             explore_controller=self._explore_controller,
             folder_controller=self._explore_folder_controller,
+            settings_controller=self._settings_controller,
         )
-
-        self._settings_view.set_controllers(self._settings_controller)  
-        self._settings_view.set_restart_callback(self._restart_app)
-        self._settings_view.show_startup_notice(update_waiting_message)      
 
     # Views
     def _show_home(self):

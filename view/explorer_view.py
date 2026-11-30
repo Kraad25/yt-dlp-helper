@@ -13,6 +13,7 @@ from view.custom_dialogbox import AddWatchChannelDialog, BackFillDialog
 
 from controller.folder_controller import FolderController
 from controller.explore_controller import ExploreController
+from controller.settings_controller import SettingsController
 
 class ViewMode:
     SEARCH = "search"
@@ -57,14 +58,17 @@ class ExplorerView(BaseView):
 
         self._explore_controller: ExploreController = None
         self._folder_controller: FolderController = None
+        self._settings_controller: SettingsController = None
+
         self._thread_dispatcher = None
 
         super().__init__(parent)
 
     # Public Methods
-    def set_controllers(self, explore_controller: ExploreController, folder_controller: FolderController):
+    def set_controllers(self, explore_controller: ExploreController, folder_controller: FolderController, settings_controller: SettingsController):
         self._explore_controller = explore_controller
         self._folder_controller = folder_controller
+        self._settings_controller = settings_controller
         self._explore_controller.set_on_queue_update_callback(self._on_queue_update)
 
         self._refresh_watchlist()        
@@ -200,11 +204,16 @@ class ExplorerView(BaseView):
         else:
             default_destination = base_folder
 
+        mode = self._settings_controller.get_watch_mode()
+        quality = self._settings_controller.get_watch_quality()
+
         AddWatchChannelDialog(
             self,
             channel_name=self._current_channel_name,
             section_title=self._current_section_title,
             default_destination=default_destination,
+            default_download_text=f"{mode.upper()}, {quality}",
+            default_poll_interval=self._settings_controller.get_watch_poll_interval(),
             on_confirm=self._on_watch_channel_confirmed,
         )
 
@@ -649,9 +658,9 @@ class ExplorerView(BaseView):
             on_cancel=self._on_backfill_cancelled,
         )
 
-    def _on_watch_channel_confirmed(self, section_name, destination, auto_download, poll_interval):
+    def _on_watch_channel_confirmed(self, section_name, destination, auto_download, poll_interval, mode, quality):
         error = self._explore_controller.start_watch(
-            section_name, destination, auto_download, poll_interval,
+            section_name, destination, auto_download, poll_interval, mode, quality,
             self._thread_dispatcher.wrap(self._on_section_index_ready),
             self._thread_dispatcher.wrap(self._on_browse_error),
         )
