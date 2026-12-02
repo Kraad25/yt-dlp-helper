@@ -1,7 +1,7 @@
 import os
 
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import customtkinter
 
@@ -56,6 +56,10 @@ class ExplorerView(BaseView):
         self._current_section_url: str = ""
         self._current_channel_name: str = ""
 
+        self._watch_rows = {True: [], False: []}
+        self._drag_state = None
+        self._drop_line = None
+
         self._explore_controller: ExploreController = None
         self._folder_controller: FolderController = None
         self._settings_controller: SettingsController = None
@@ -86,6 +90,116 @@ class ExplorerView(BaseView):
             self._status_label.configure(text=status)
 
     # Event Handlers
+    def _on_watch_pause_clicked(self, watch: dict, is_active: bool):
+        paused = is_active
+        if not self._explore_controller.set_watch_paused(watch["section_url"], paused):
+            self.update_status("Couldn't change that watch, check the log")
+            return
+
+        self.update_status(f"{'Paused' if paused else 'Resumed'}: {watch['section_name']}")
+        self.after(150, self._refresh_watchlist)
+
+    def _on_watch_remove_clicked(self, watch: dict):
+        confirmed = messagebox.askyesno(
+            "Remove watch",
+            f"Remove '{watch['section_name']}' from your watch list?\n\n"
+            "Its saved video list is deleted too. Files already downloaded stay on disk.",
+        )
+        if not confirmed:
+            return
+
+        if not self._explore_controller.remove_watch(watch["section_url"]):
+            self.update_status("Couldn't remove that watch, check the log")
+            return
+
+        self.update_status(f"Removed: {watch['section_name']}")
+        self.after(150, self._refresh_watchlist)
+
+    def _on_drag_start(self, frame, row, is_active: bool):
+        self._drag_state = {"frame": frame, "row": row, "is_active": is_active, "target": None}
+
+    def _on_drag_move(self, event):
+        state = self._drag_state
+        if not state:
+            return
+
+        others = [r for r, _ in self._watch_rows[state["is_active"]] if r is not state["row"]]
+        if not others:
+            return
+
+        # The row lands after every other row whose middle is above the pointer
+        target = sum(1 for r in others if r.winfo_rooty() + r.winfo_height() / 2 < event.y_root)
+        state["target"] = target
+        self._show_drop_line(state["frame"], others, target)
+
+    def _show_drop_line(self, frame, others: list, target: int):
+        if target < len(others):
+            y = others[target].winfo_rooty() - frame.winfo_rooty()
+        else:
+            last = others[-1]
+            y = last.winfo_rooty() - frame.winfo_rooty() + last.winfo_height()
+
+        line_width = max(frame.winfo_width() - 4, 10)
+
+        if self._drop_line is None or not self._drop_line.winfo_exists():
+            accent = customtkinter.ThemeManager.theme["CTkButton"]["fg_color"]
+            self._drop_line = customtkinter.CTkFrame(
+                frame, width=line_width, height=2, corner_radius=0, fg_color=accent,
+            )
+
+        self._drop_line.place(x=2, y=y - 1)
+        self._drop_line.lift()
+
+    def _on_drag_end(self, event):
+        state = self._drag_state
+        self._drag_state = None
+
+        if self._drop_line is not None and self._drop_line.winfo_exists():
+            self._drop_line.destroy()
+        self._drop_line = None
+
+        if not state or state["target"] is None:
+            return
+
+        entries = self._watch_rows[state["is_active"]]
+        moved = next(entry for entry in entries if entry[0] is state["row"])
+        others = [entry for entry in entries if entry is not moved]
+        new_order = others[:state["target"]] + [moved] + others[state["target"]:]
+
+        old_urls = [watch["section_url"] for _, watch in entries]
+        new_urls = [watch["section_url"] for _, watch in new_order]
+        if new_urls == old_urls:
+            return
+
+        if not self._explore_controller.reorder_watches(new_urls):
+            self.update_status("Couldn't save the new order, check the log")
+            return
+
+        self.after(150, self._refresh_watchlist)
+
+    def _on_watch_edit_clicked(self, watch: dict):
+        mode = self._settings_controller.get_watch_mode()
+        quality = self._settings_controller.get_watch_quality()
+
+        AddWatchChannelDialog(
+            self,
+            channel_name=watch["section_name"],
+            section_title="",
+            default_destination=watch["destination_path"],
+            default_download_text=f"{mode.upper()}, {quality}",
+            default_poll_interval=self._settings_controller.get_watch_poll_interval(),
+            on_confirm=lambda *values: self._on_watch_edit_confirmed(watch, *values),
+            initial=watch,
+        )
+
+    def _on_watch_edit_confirmed(self, watch, section_name, destination, auto_download, poll_interval, mode, quality):
+        error = self._explore_controller.update_watch(
+            watch["section_url"], section_name, destination, auto_download, poll_interval, mode, quality,
+        )
+        self.update_status(error if error else f"Saved: {section_name}")
+        if not error:
+            self.after(150, self._refresh_watchlist)
+        
     def _on_browse_clicked(self):
         selected = filedialog.askdirectory(initialdir=self._folder_controller.get_base_directory())
         self._folder_controller.store_destination_path(selected)
@@ -597,16 +711,57 @@ class ExplorerView(BaseView):
             
     ### Watch list rendering functions
     def _refresh_watchlist(self):
-        self._fill_watchlist(self._active_watchlist_frame, self._explore_controller.get_watches(True))
-        self._fill_watchlist(self._paused_watchlist_frame, self._explore_controller.get_watches(False))
+        self._fill_watchlist(self._active_watchlist_frame, self._explore_controller.get_watches(True), is_active=True)
+        self._fill_watchlist(self._paused_watchlist_frame, self._explore_controller.get_watches(False), is_active=False)
 
-    def _fill_watchlist(self, frame, watches: list[dict]):
+    def _fill_watchlist(self, frame, watches: list[dict], is_active: bool):
         for widget in frame.winfo_children():
             widget.destroy()
+        self._drop_line = None
+        self._watch_rows[is_active] = []
+        frame.grid_columnconfigure(0, weight=1)
         for index, watch in enumerate(watches):
-            customtkinter.CTkLabel(
-                frame, text=watch["section_name"], anchor="w", justify="left", wraplength=160,
-            ).grid(row=index, column=0, sticky="w", padx=6, pady=2)
+            self._create_watch_row(frame, index, watch, is_active)
+
+    def _create_watch_row(self, parent, index: int, watch: dict, is_active: bool):
+        row = customtkinter.CTkFrame(
+            parent, corner_radius=8,
+            fg_color=("#DCD3BE", "#3A352E"),
+            border_width=2, border_color=("#A69B82", "#6B6457"),
+        )
+        row.grid(row=index, column=0, sticky="ew", pady=2, padx=2)
+        row.grid_columnconfigure(1, weight=1)
+        self._watch_rows[is_active].append((row, watch))
+
+        handle = self._create_watch_icon(row, "☰", column=0, cursor="fleur", padx=(6, 0))
+        handle.bind("<ButtonPress-1>", lambda e: self._on_drag_start(parent, row, is_active), add="+")
+        handle.bind("<B1-Motion>", self._on_drag_move, add="+")
+        handle.bind("<ButtonRelease-1>", self._on_drag_end, add="+")
+
+        customtkinter.CTkLabel(
+            row, text=watch["section_name"], anchor="w", justify="left",
+            wraplength=80, font=customtkinter.CTkFont(size=11),
+        ).grid(row=0, column=1, sticky="w", padx=(2, 2), pady=4)
+
+        self._create_watch_icon(row, "⏸" if is_active else "▶", column=2, command=lambda: self._on_watch_pause_clicked(watch, is_active),) # Active/Pause
+        self._create_watch_icon(row, "✎", column=3, command=lambda: self._on_watch_edit_clicked(watch)) # Edit
+        self._create_watch_icon(row, "🗑", column=4, padx=(0, 6), command=lambda: self._on_watch_remove_clicked(watch),) # Delete
+
+    def _create_watch_icon(self, parent, glyph: str, column: int, cursor: str = "hand2", padx=0, command=None):
+        muted = ("gray55", "gray45")
+        accent = customtkinter.ThemeManager.theme["CTkButton"]["fg_color"]
+
+        button = customtkinter.CTkButton(
+            parent, text=glyph, width=16, height=16, corner_radius=4,
+            fg_color="transparent", hover_color=("gray82", "gray28"),
+            text_color=muted, font=customtkinter.CTkFont(size=11),
+            cursor=cursor,
+            command=command
+        )
+        button.grid(row=0, column=column, padx=padx)
+        button.bind("<Enter>", lambda e: button.configure(text_color=accent), add="+")
+        button.bind("<Leave>", lambda e: button.configure(text_color=muted), add="+")
+        return button
 
     ### Search event completion handlers
     def _on_results_ready(self, batch: list, has_more: bool):

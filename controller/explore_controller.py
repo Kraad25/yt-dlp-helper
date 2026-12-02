@@ -14,6 +14,7 @@ from service.error_service import ErrorHandlingService
 from service.download_queue_service import DownloadQueue
 from service.database_service import (
     add_watch_with_items, is_watching, get_active_or_paused_watch_list,
+    set_watch_active, delete_watch, reorder_watches, update_watch_settings,
     ITEM_STATUS_IGNORED, ITEM_STATUS_QUEUED,
 )
 
@@ -190,6 +191,57 @@ class ExploreController:
 
     def get_watches(self, is_active: bool) -> list[dict]:
         return get_active_or_paused_watch_list(is_active)
+
+    def set_watch_paused(self, section_url: str, paused: bool) -> bool:
+        ok = set_watch_active(section_url, not paused)
+        if ok:
+            watch_log.info('Watch %s Url:"%s"', "Paused" if paused else "Resumed", section_url)
+        return ok
+
+    def remove_watch(self, section_url: str) -> bool:
+        ok = delete_watch(section_url)
+        if ok:
+            watch_log.info('Watch Removed Url:"%s"', section_url)
+        return ok
+
+    def update_watch(self, section_url, section_name, destination, auto_download, poll_interval, mode, quality) -> str | None:
+        if mode is None or quality is None:
+            mode = self._settings_controller.get_watch_mode()
+            quality = self._settings_controller.get_watch_quality()
+        poll_interval = poll_interval or self._settings_controller.get_watch_poll_interval()
+
+        info = {
+            "section_url": section_url,
+            "section_name": section_name,
+            "destination_path": destination,
+            "auto_download": auto_download,
+            "poll_interval": poll_interval,
+            "mode": mode,
+            "quality": quality,
+        }
+
+        error = self._validator.validate(info)
+        if error:
+            watch_log.info('Watch Not Updated, invalid input Shown:"%s"', error)
+            return error
+
+        try:
+            os.makedirs(destination, exist_ok=True)
+        except OSError as e:
+            watch_log.warning('Watch Not Updated, couldn\'t create folder Path:"%s" Error:"%s"', destination, e)
+            return f"Couldn't create the folder: {e}"
+
+        if not update_watch_settings(info):
+            return "Couldn't save your changes"
+
+        watch_log.info('Watch Updated Name:"%s" Mode:%s Quality:%s Interval:%s', section_name, mode, quality, poll_interval)
+        return None
+
+    def reorder_watches(self, section_urls: list[str]) -> bool:
+        ok = reorder_watches(section_urls)
+        if ok:
+            watch_log.info("Watches Reordered Count:%s", len(section_urls))
+        return ok
 
     def download(
         self,

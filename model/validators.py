@@ -49,7 +49,9 @@ class WatcherValidator:
         'url_missing': "Section URL must be an https YouTube link",
         'empty_display_name': "Provide a section/display name",
         'parent_folder_missing': "Destination's parent folder must exist",
-        'wrong_type_or_value': "Poll interval must be a whole number, at least {MIN_POLL_INTERVAL}",
+        'wrong_type_or_value': f"Poll interval must be a whole number, at least {MIN_POLL_INTERVAL}",
+        'bad_mode': "Mode must be mp3 or mp4",
+        'bad_quality': "Pick a quality",
     }
     
     @staticmethod
@@ -62,6 +64,10 @@ class WatcherValidator:
             return WatcherValidator.ERROR_MESSAGES['parent_folder_missing']
         if not WatcherValidator._is_poll_interval_int(section_info["poll_interval"]):
             return WatcherValidator.ERROR_MESSAGES['wrong_type_or_value']
+        if section_info["mode"] not in DownloadValidator.SUPPORTED_MODES:
+            return WatcherValidator.ERROR_MESSAGES['bad_mode']
+        if not WatcherValidator._is_non_blank(section_info["quality"]):
+            return WatcherValidator.ERROR_MESSAGES['bad_quality']
 
         return None
 
@@ -72,7 +78,7 @@ class WatcherValidator:
         if not WatcherValidator._has_destination_path(destination):
             return WatcherValidator.ERROR_MESSAGES['parent_folder_missing']
         if poll_interval is not None and not WatcherValidator._is_poll_interval_int(poll_interval):
-            return WatcherValidator.ERROR_MESSAGES['wrong_type']
+            return WatcherValidator.ERROR_MESSAGES['wrong_type_or_value']
         return None
 
     @staticmethod

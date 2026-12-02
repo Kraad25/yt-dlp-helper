@@ -37,11 +37,14 @@ def add_watch_with_items(section_info: dict, items: list[dict]):
             connection.execute(
                 """
                 INSERT INTO watch_list
-                    (section_url, section_name, destination_path, auto_download, is_active, poll_interval_min)
-                VALUES (?, ?, ?, ?, 1, ?)
+                    (section_url, section_name, destination_path, auto_download, is_active,
+                    poll_interval_min, mode, quality, position)
+                VALUES (?, ?, ?, ?, 1, ?, ?, ?,
+                    (SELECT COALESCE(MAX(position), 0) + 1 FROM watch_list))
                 """,
                 (section_url, section_info["section_name"], section_info["destination_path"],
-                section_info["auto_download"], section_info["poll_interval"]),
+                section_info["auto_download"], section_info["poll_interval"],
+                section_info["mode"], section_info["quality"]),
             )
             connection.executemany(
                 """
@@ -64,7 +67,7 @@ def add_watch_with_items(section_info: dict, items: list[dict]):
 def get_watch_list() -> list[dict]:
     try:
         with db_transaction() as connection:
-            rows = connection.execute("SELECT * FROM watch_list").fetchall()
+            rows = connection.execute("SELECT * FROM watch_list ORDER BY position").fetchall()
             return [dict(row) for row in rows]
     except sqlite3.Error as e:
         log.error('Get Watch List Failed Error:"%s"', e)
@@ -74,7 +77,7 @@ def get_active_or_paused_watch_list(is_active: bool) -> list[dict]:
     try:
         with db_transaction() as connection:
             rows = connection.execute(
-                "SELECT * FROM watch_list WHERE is_active = ?", (is_active,)
+                "SELECT * FROM watch_list WHERE is_active = ? ORDER BY position", (is_active,)
             ).fetchall()
             return [dict(row) for row in rows]
     except sqlite3.Error as e:
@@ -117,15 +120,26 @@ def is_watching(section_url: str) -> bool:
 
 ## Setters
 def set_watch_active(section_url: str, is_active: bool) -> bool:
+    url = _clean_url(section_url)
     try:
         with db_transaction() as connection:
-            connection.execute(
-                "UPDATE watch_list SET is_active = ? WHERE section_url = ?",
-                (is_active, _clean_url(section_url)),
-            )
+            if is_active:
+                connection.execute(
+                    """
+                    UPDATE watch_list
+                    SET is_active = 1,
+                        position = (SELECT COALESCE(MAX(position), 0) + 1 FROM watch_list)
+                    WHERE section_url = ?
+                    """,
+                    (url,),
+                )
+            else:
+                connection.execute(
+                    "UPDATE watch_list SET is_active = 0 WHERE section_url = ?", (url,),
+                )
         return True
     except sqlite3.Error as e:
-        log.error('Set Watch Active Failed Url:"%s" Error:"%s"', section_url, e)
+        log.error('Set Watch Active Failed Url:"%s" Error:"%s"', url, e)
         return False
 
 def set_item_status(section_url: str, item_id: str, status: str) -> bool:
@@ -138,6 +152,52 @@ def set_item_status(section_url: str, item_id: str, status: str) -> bool:
         return True
     except sqlite3.Error as e:
         log.error('Set Item Status Failed Item:"%s" Error:"%s"', item_id, e)
+        return False
+
+## Delete
+def delete_watch(section_url: str) -> bool:
+    url = _clean_url(section_url)
+    try:
+        with db_transaction() as connection:
+            connection.execute("DELETE FROM items WHERE section_url = ?", (url,))
+            connection.execute("DELETE FROM watch_list WHERE section_url = ?", (url,))
+        return True
+    except sqlite3.Error as e:
+        log.error('Delete Watch Failed Url:"%s" Error:"%s"', url, e)
+        return False
+
+## Reorder
+def reorder_watches(section_urls: list[str]) -> bool:
+    try:
+        with db_transaction() as connection:
+            connection.executemany(
+                "UPDATE watch_list SET position = ? WHERE section_url = ?",
+                [(number, _clean_url(url)) for number, url in enumerate(section_urls, start=1)],
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Reorder Watches Failed Error:"%s"', e)
+        return False
+
+## Update
+def update_watch_settings(section_info: dict) -> bool:
+    try:
+        with db_transaction() as connection:
+            connection.execute(
+                """
+                UPDATE watch_list
+                SET section_name = ?, destination_path = ?, auto_download = ?,
+                    poll_interval_min = ?, mode = ?, quality = ?
+                WHERE section_url = ?
+                """,
+                (section_info["section_name"], section_info["destination_path"],
+                 section_info["auto_download"], section_info["poll_interval"],
+                 section_info["mode"], section_info["quality"],
+                 _clean_url(section_info["section_url"])),
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Update Watch Failed Url:"%s" Error:"%s"', section_info["section_url"], e)
         return False
 
 ## Queue actions

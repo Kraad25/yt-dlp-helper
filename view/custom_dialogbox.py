@@ -2,16 +2,19 @@ import customtkinter
 from tkinter import ttk
 from tkinter import filedialog
 
+from core.window_icon import apply_window_icon
 from model.validators import WatcherValidator
-
 from view.quality_selector import QualitySelector
 
 CHECKED = "☑"
 UNCHECKED = "☐"
 
 class AddWatchChannelDialog(customtkinter.CTkToplevel):
-    def __init__(self, parent, channel_name, section_title, default_destination, default_download_text, default_poll_interval, on_confirm):
+    def __init__(self, parent, channel_name, section_title, default_destination, default_download_text, default_poll_interval, on_confirm, initial=None):
         super().__init__(parent)
+        apply_window_icon(self)
+
+        self._initial = initial
 
         self._dialog_box_height: int = 100
         self._dialog_box_width: int = 420
@@ -84,15 +87,15 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
     
     # Private Methods
     def _setup_dialog_box(self, parent, channel_name, section_title, default_destination, on_confirm):
-
         self._setup_window(parent)
         self._add_widgets(channel_name, section_title, default_destination, on_confirm)
+        self._apply_initial_values()
 
         self.update_idletasks()
         self.geometry(f"{self.winfo_reqwidth()}x{self.winfo_reqheight()}+{self.winfo_x()}+{self.winfo_y()}")
 
     def _setup_window(self, parent):
-        self.title("Add to Watch List")
+        self.title("Edit Watch" if self._initial else "Add to Watch List")
 
         screen_width = parent.winfo_screenwidth()
         screen_height = parent.winfo_screenheight()
@@ -124,7 +127,8 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
         self._cancel_button, self._next_button = self._add_navigation_buttons()        
 
     def _add_header(self, channel_name, section_title):
-        header = customtkinter.CTkLabel(self, text=f"Watching: {channel_name} — {section_title}", font=customtkinter.CTkFont(size=13, weight="bold"),wraplength=380, justify="left",)
+        text = f"Editing: {channel_name}" if self._initial else f"Watching: {channel_name} — {section_title}"
+        header = customtkinter.CTkLabel(self, text=text, font=customtkinter.CTkFont(size=13, weight="bold"), wraplength=380, justify="left",)
         header.grid(row=0, column=0, sticky="w", padx=20, pady=(20, 10))
 
     def _request_display_name(self, channel_name, section_title):
@@ -212,7 +216,7 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
         interval_row = customtkinter.CTkFrame(self, fg_color="transparent")
         interval_row.grid(row=11, column=0, sticky="w", padx=20, pady=(2, 15))
 
-        default_option_button = customtkinter.CTkRadioButton(interval_row, text="Default", variable=self._interval_mode_var, value="default", command=self._on_interval_mode_change,)
+        default_option_button = customtkinter.CTkRadioButton(interval_row, text="Default (min)", variable=self._interval_mode_var, value="default", command=self._on_interval_mode_change,)
         default_option_button.pack(side="left", padx=(0, 15))
 
         custom_option_button = customtkinter.CTkRadioButton(interval_row, text="Custom (min):", variable=self._interval_mode_var, value="custom", command=self._on_interval_mode_change,)
@@ -222,6 +226,29 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
         custom_interval_entry.pack(side="left")
 
         return custom_interval_entry
+
+    def _apply_initial_values(self):
+        if not self._initial:
+            return
+        saved = self._initial
+
+        self._display_name_entry.delete(0, "end")
+        self._display_name_entry.insert(0, saved["section_name"])
+        self._destination_entry.delete(0, "end")
+        self._destination_entry.insert(0, saved["destination_path"])
+        self._auto_download_var.set("on" if saved["auto_download"] else "off")
+
+        self._custom_mode_var.set(saved["mode"])
+        self._quality_selector.switch_mode(saved["mode"])
+        self._quality_selector.set_value(saved["quality"])
+        self._download_as_var.set("custom")
+        self._on_download_as_change()
+
+        self._interval_mode_var.set("custom")
+        self._on_interval_mode_change()
+        self._custom_interval_entry.insert(0, str(saved["poll_interval_min"]))
+
+        self._next_button.configure(text="Save")
 
     def _add_navigation_buttons(self):
         btn_row = customtkinter.CTkFrame(self, fg_color="transparent")
@@ -240,6 +267,7 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
 class BackFillDialog(customtkinter.CTkToplevel):
     def __init__(self, parent, items: list, on_confirm, on_cancel):
         super().__init__(parent)
+        apply_window_icon(self)
 
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 

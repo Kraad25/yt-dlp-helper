@@ -34,7 +34,12 @@ def initialize_database():
                     destination_path TEXT NOT NULL,
                     auto_download BOOLEAN NOT NULL DEFAULT FALSE,
                     is_active BOOLEAN NOT NULL DEFAULT TRUE,
-                    poll_interval_min INTEGER NOT NULL
+                    poll_interval_min INTEGER NOT NULL,
+                    mode TEXT NOT NULL CHECK (mode IN ('mp3','mp4')),
+                    quality TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    last_checked_at INTEGER,
+                    next_check_at INTEGER
                 )
             """)
             connection.execute("""
