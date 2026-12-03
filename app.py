@@ -50,6 +50,7 @@ MAX_WINDOW_WIDTH = 900
 MANUAL_DOWNLOAD_DIR_KEY = "manual_download_base_dir"
 EXPLORE_DOWNLOAD_DIR_KEY = "explore_download_base_dir"
 BACKFILL_ENABLED = True
+POLLER_ENABLED = True
 
 class App:
     def __init__(self):
@@ -96,6 +97,8 @@ class App:
 
         if BACKFILL_ENABLED:
             self._explore_controller.start_backfill()
+        if POLLER_ENABLED:
+            self._explore_controller.start_polling()
 
     def _setup_window(self):
         self.root.title(f"Media Downloader {VERSION}")

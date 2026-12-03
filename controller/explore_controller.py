@@ -13,6 +13,7 @@ from service.search_page_service import SearchPageService
 from service.error_service import ErrorHandlingService
 from service.download_queue_service import DownloadQueue
 from service.backfill_feeder_service import BackfillFeeder
+from service.watch_poller_service import WatchPoller
 from service.database_service import (
     add_watch_with_items, is_watching, get_active_or_paused_watch_list,
     set_watch_active, delete_watch, reorder_watches, update_watch_settings,
@@ -56,6 +57,7 @@ class ExploreController:
         self._finished_lock = threading.Lock()
         self._on_queue_update: Callable | None = None
         self._backfill = BackfillFeeder(self._push_backfill_item)
+        self._poller = WatchPoller(self._youtube_service, self._on_new_items_found)
 
         self._queue = DownloadQueue(
             download_workers=settings_controller.get_parallel_downloads(),
@@ -69,6 +71,9 @@ class ExploreController:
         self._queue.start_workers()
 
     # Public Methods
+    def start_polling(self):
+        self._poller.start()
+
     def set_on_queue_update_callback(self, callback: Callable):
         self._on_queue_update = callback
 
@@ -286,6 +291,11 @@ class ExploreController:
         return True
     
     # Private Methods
+    def _on_new_items_found(self, watch: dict, items: list[dict]):
+        watch_log.info('New Items Found Name:"%s" Count:%s', watch["section_name"], len(items))
+        if watch["auto_download"]:
+            self._backfill.fill()
+        
     def _begin_request(self) -> threading.Event:
         self._active_stale.set()
         self._active_stale = threading.Event()

@@ -39,13 +39,14 @@ def add_watch_with_items(section_info: dict, items: list[dict]):
                 """
                 INSERT INTO watch_list
                     (section_url, section_name, destination_path, auto_download, is_active,
-                    poll_interval_min, mode, quality, position)
+                    poll_interval_min, mode, quality, position, next_check_at)
                 VALUES (?, ?, ?, ?, 1, ?, ?, ?,
-                    (SELECT COALESCE(MAX(position), 0) + 1 FROM watch_list))
+                    (SELECT COALESCE(MAX(position), 0) + 1 FROM watch_list), ?)
                 """,
                 (section_url, section_info["section_name"], section_info["destination_path"],
                 section_info["auto_download"], section_info["poll_interval"],
-                section_info["mode"], section_info["quality"]),
+                section_info["mode"], section_info["quality"],
+                int(time.time()) + int(section_info["poll_interval"]) * 60),
             )
             connection.executemany(
                 """
@@ -188,12 +189,14 @@ def update_watch_settings(section_info: dict) -> bool:
                 """
                 UPDATE watch_list
                 SET section_name = ?, destination_path = ?, auto_download = ?,
-                    poll_interval_min = ?, mode = ?, quality = ?
+                    poll_interval_min = ?, mode = ?, quality = ?,
+                    next_check_at = COALESCE(last_checked_at, ?) + ? * 60
                 WHERE section_url = ?
                 """,
                 (section_info["section_name"], section_info["destination_path"],
                  section_info["auto_download"], section_info["poll_interval"],
                  section_info["mode"], section_info["quality"],
+                 int(time.time()), section_info["poll_interval"],
                  _clean_url(section_info["section_url"])),
             )
         return True
@@ -282,6 +285,108 @@ def retry_failed_items() -> int:
     except sqlite3.Error as e:
         log.error('Retry Failed Items Failed Error:"%s"', e)
         return 0
+
+## Poller actions
+def get_next_due_watch() -> dict | None:
+    try:
+        with db_transaction() as connection:
+            row = connection.execute(
+                """
+                SELECT * FROM watch_list
+                WHERE is_active = 1 AND COALESCE(next_check_at, 0) <= ?
+                ORDER BY COALESCE(next_check_at, 0)
+                LIMIT 1
+                """,
+                (int(time.time()),),
+            ).fetchone()
+            return dict(row) if row else None
+    except sqlite3.Error as e:
+        log.error('Get Next Due Watch Failed Error:"%s"', e)
+        return None
+
+def get_next_check_time() -> int | None:
+    try:
+        with db_transaction() as connection:
+            row = connection.execute(
+                "SELECT MIN(COALESCE(next_check_at, 0)) FROM watch_list WHERE is_active = 1"
+            ).fetchone()
+            return row[0]
+    except sqlite3.Error as e:
+        log.error('Get Next Check Time Failed Error:"%s"', e)
+        return None
+
+def get_known_item_ids(section_url: str) -> set[str]:
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute(
+                "SELECT item_id FROM items WHERE section_url = ?", (_clean_url(section_url),)
+            ).fetchall()
+            return {row["item_id"] for row in rows}
+    except sqlite3.Error as e:
+        log.error('Get Known Item Ids Failed Url:"%s" Error:"%s"', section_url, e)
+        return set()
+
+def add_new_items(section_url: str, items: list[dict], status: str) -> bool:
+    url = _clean_url(section_url)
+    rows = [
+        (item["id"], item["title"], item["url"], status, item.get("thumbnail_url"), url)
+        for item in items
+    ]
+    try:
+        with db_transaction() as connection:
+            connection.executemany(
+                """
+                INSERT OR IGNORE INTO items
+                    (item_id, title, url, item_status, thumbnail_url, section_url)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                rows,
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Add New Items Failed Url:"%s" Error:"%s"', url, e)
+        return False
+
+def mark_watch_checked(section_url: str) -> bool:
+    now = int(time.time())
+    try:
+        with db_transaction() as connection:
+            connection.execute(
+                """
+                UPDATE watch_list
+                SET last_checked_at = ?, next_check_at = ? + poll_interval_min * 60
+                WHERE section_url = ?
+                """,
+                (now, now, _clean_url(section_url)),
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Mark Watch Checked Failed Url:"%s" Error:"%s"', section_url, e)
+        return False
+
+def get_new_items(section_url: str) -> list[dict]:
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute(
+                "SELECT * FROM items WHERE section_url = ? AND item_status = ? ORDER BY rowid",
+                (_clean_url(section_url), ITEM_STATUS_NEW),
+            ).fetchall()
+            return [dict(row) for row in rows]
+    except sqlite3.Error as e:
+        log.error('Get New Items Failed Url:"%s" Error:"%s"', section_url, e)
+        return []
+
+def set_items_status(section_url: str, item_ids: list[str], status: str) -> bool:
+    try:
+        with db_transaction() as connection:
+            connection.executemany(
+                "UPDATE items SET item_status = ? WHERE section_url = ? AND item_id = ?",
+                [(status, _clean_url(section_url), item_id) for item_id in item_ids],
+            )
+        return True
+    except sqlite3.Error as e:
+        log.error('Set Items Status Failed Url:"%s" Error:"%s"', section_url, e)
+        return False
 
 # Private Methods
 def _clean_url(url: str) -> str:
