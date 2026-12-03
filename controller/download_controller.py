@@ -39,6 +39,8 @@ class DownloadJob:
     partial_files: set = field(default_factory=set)
     finished_files: list = field(default_factory=list)
     failed_count: int = 0
+    error: str | None = None
+    on_finished: Callable | None = None
 
 class DownloadController:    
     def __init__(self, settings_controller: SettingsController):
@@ -366,6 +368,7 @@ class DownloadController:
 
     def _report_error(self, e: Exception, job: DownloadJob):
         error_shown = self._error.classify_error(error=e)
+        job.error = error_shown
         job.log.error('Raw Error:"%s" Show Error="%s"', e, error_shown)
         job.on_status(error_shown)
 
@@ -376,4 +379,6 @@ class DownloadController:
         else:
             shown = "Download failed, nothing was saved"
             job.log.error("Nothing Saved, no yt-dlp error captured")
+
+        job.error = shown
         job.on_status(shown)

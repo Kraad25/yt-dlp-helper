@@ -39,7 +39,8 @@ def initialize_database():
                     quality TEXT NOT NULL,
                     position INTEGER NOT NULL,
                     last_checked_at INTEGER,
-                    next_check_at INTEGER
+                    next_check_at INTEGER,
+                    last_claimed_at REAL
                 )
             """)
             connection.execute("""

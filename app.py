@@ -7,6 +7,7 @@ from pathlib import Path
 from core.app_logger import AppLogger
 from core.update_applier import apply_staged_ffmpeg
 from core.paths import libs_directory, user_data_dir, resource_dir
+from service.backfill_feeder import BackfillFeeder
 
 app_logger = AppLogger()
 app_logger.setup_logging()
@@ -48,6 +49,7 @@ MAX_WINDOW_WIDTH = 900
 
 MANUAL_DOWNLOAD_DIR_KEY = "manual_download_base_dir"
 EXPLORE_DOWNLOAD_DIR_KEY = "explore_download_base_dir"
+BACKFILL_ENABLED = True
 
 class App:
     def __init__(self):
@@ -71,6 +73,8 @@ class App:
         self._explore_folder_controller: FolderController = None
         self._settings_controller: SettingsController = None
 
+        self._backfill_feeder: BackfillFeeder = None
+
         initialize_database()
         self._setup()
 
@@ -82,13 +86,16 @@ class App:
         self._create_menu_bar()
         self._initialize_views()        
         self._initialize_controllers()
-        self._wire_controllers_to_views()
+        self._wire_controllers_to_views()        
         self._show_home()
        
         try:
             self.root.iconbitmap(resource_dir()/"flag.ico")
         except Exception as e:
             logging.getLogger("app").warning('Icon Not Loaded Error:"%s"', e)
+
+        if BACKFILL_ENABLED:
+            self._explore_controller.start_backfill()
 
     def _setup_window(self):
         self.root.title(f"Media Downloader {VERSION}")
@@ -145,7 +152,7 @@ class App:
         self._explore_controller = ExploreController(self._download_controller, self._settings_controller)
         
         self._folder_controller = FolderController(MANUAL_DOWNLOAD_DIR_KEY, self._home_view.set_base_folder_path)
-        self._explore_folder_controller = FolderController(EXPLORE_DOWNLOAD_DIR_KEY, self._explorer_view.set_base_folder_path)
+        self._explore_folder_controller = FolderController(EXPLORE_DOWNLOAD_DIR_KEY, self._explorer_view.set_base_folder_path)        
 
     def _wire_controllers_to_views(self):
         self._settings_view.set_controllers(self._settings_controller)

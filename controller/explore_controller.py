@@ -12,6 +12,7 @@ from service.thumbnail_service import ThumbnailService
 from service.search_page_service import SearchPageService
 from service.error_service import ErrorHandlingService
 from service.download_queue_service import DownloadQueue
+from service.backfill_feeder import BackfillFeeder
 from service.database_service import (
     add_watch_with_items, is_watching, get_active_or_paused_watch_list,
     set_watch_active, delete_watch, reorder_watches, update_watch_settings,
@@ -54,6 +55,7 @@ class ExploreController:
         self._finished_count = 0
         self._finished_lock = threading.Lock()
         self._on_queue_update: Callable | None = None
+        self._backfill = BackfillFeeder(self._push_backfill_item)
 
         self._queue = DownloadQueue(
             download_workers=settings_controller.get_parallel_downloads(),
@@ -187,6 +189,9 @@ class ExploreController:
         self._pending_watch = None
         self._pending_items = []
 
+        if not error:
+            threading.Thread(target=self._backfill.fill, daemon=True).start()
+
         return error
 
     def get_watches(self, is_active: bool) -> list[dict]:
@@ -196,6 +201,8 @@ class ExploreController:
         ok = set_watch_active(section_url, not paused)
         if ok:
             watch_log.info('Watch %s Url:"%s"', "Paused" if paused else "Resumed", section_url)
+            if not paused:
+                threading.Thread(target=self._backfill.fill, daemon=True).start()
         return ok
 
     def remove_watch(self, section_url: str) -> bool:
@@ -273,7 +280,7 @@ class ExploreController:
         if not self._queue.add_job(job):
             job.log.warning("Queue Full, job refused")
             update_status("Queue is full, try again later")
-        return False
+            return False
 
         update_status("Added to download queue")
         return True
@@ -288,15 +295,23 @@ class ExploreController:
         if self._download_controller.run_download(job):
             self._queue.handover_to_transcode(job)
         else:
-            self._add_finished()
+            self._finish(job)
 
     def _run_transcode_job(self, job):
         self._download_controller.run_transcode(job)
-        self._add_finished()
+        self._finish(job)
 
     def _on_job_skipped(self, job):
         job.log.info("Job Skipped, cancelled while waiting")
+        self._finish(job)
+
+    def _finish(self, job):
         self._add_finished()
+        if job.on_finished:
+            try:
+                job.on_finished(job)
+            except Exception as e:
+                job.log.error('Finish Callback Crashed Error:"%s"', e)
 
     def _add_finished(self):
         with self._finished_lock:
@@ -308,9 +323,37 @@ class ExploreController:
             with self._finished_lock:
                 self._finished_count = 0
 
+    def start_backfill(self):
+        self._backfill.start()
+
+    def _push_backfill_item(self, item: dict) -> bool:
+        messages = []
+        job = self._download_controller.create_job(
+            {"url": item["url"], "mode": item["mode"], "quality": item["quality"]},
+            item["destination_path"],
+            EncoderScope.EXPLORE,
+            lambda enabled: None,
+            lambda enabled: None,
+            lambda value: None,
+            messages.append,
+            "bf",
+        )
+
+        if not job:
+            self._backfill.report_failed(item, messages[-1] if messages else "Couldn't start the job")
+            return True  # handled, don't put it back
+
+        job.on_status = lambda message: None
+        job.on_finished = lambda finished_job, it=item: self._backfill.report_result(
+            it, finished_job.cancel.is_set(), finished_job.error
+        )
+        self._reset_finished_if_idle()
+        return self._queue.add_job(job)
+
     def _send_queue_update(self):
         if self._on_queue_update:
             self._on_queue_update()
+        self._backfill.fill()
 
     def _run_search(self, query: str, pager, stale, on_results: Callable, on_error: Callable):
         search_log.info('Search Start Query:"%s"', query)

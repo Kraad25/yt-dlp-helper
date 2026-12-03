@@ -1,4 +1,5 @@
 import sqlite3
+import time
 
 from core.job_logger import JobLogger
 
@@ -207,11 +208,14 @@ def claim_next_item() -> dict | None:
             connection.execute("BEGIN IMMEDIATE")
             row = connection.execute(
                 """
-                SELECT items.*, watch_list.destination_path
+                SELECT items.*, watch_list.destination_path,
+                       watch_list.mode, watch_list.quality
                 FROM items
                 JOIN watch_list ON watch_list.section_url = items.section_url
                 WHERE items.item_status = ? AND watch_list.is_active = 1
-                ORDER BY items.rowid
+                ORDER BY watch_list.last_claimed_at IS NOT NULL,
+                         watch_list.last_claimed_at,
+                         items.rowid
                 LIMIT 1
                 """,
                 (ITEM_STATUS_QUEUED,),
@@ -223,6 +227,10 @@ def claim_next_item() -> dict | None:
             connection.execute(
                 "UPDATE items SET item_status = ? WHERE section_url = ? AND item_id = ?",
                 (ITEM_STATUS_DOWNLOADING, row["section_url"], row["item_id"]),
+            )
+            connection.execute(
+                "UPDATE watch_list SET last_claimed_at = ? WHERE section_url = ?",
+                (time.time(), row["section_url"]),
             )
             return dict(row)
     except sqlite3.Error as e:
