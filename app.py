@@ -7,7 +7,7 @@ from pathlib import Path
 from core.app_logger import AppLogger
 from core.update_applier import apply_staged_ffmpeg
 from core.paths import libs_directory, user_data_dir, resource_dir
-from service.backfill_feeder import BackfillFeeder
+from service.backfill_feeder_service import BackfillFeeder
 
 app_logger = AppLogger()
 app_logger.setup_logging()

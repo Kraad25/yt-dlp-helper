@@ -12,7 +12,7 @@ from service.thumbnail_service import ThumbnailService
 from service.search_page_service import SearchPageService
 from service.error_service import ErrorHandlingService
 from service.download_queue_service import DownloadQueue
-from service.backfill_feeder import BackfillFeeder
+from service.backfill_feeder_service import BackfillFeeder
 from service.database_service import (
     add_watch_with_items, is_watching, get_active_or_paused_watch_list,
     set_watch_active, delete_watch, reorder_watches, update_watch_settings,
