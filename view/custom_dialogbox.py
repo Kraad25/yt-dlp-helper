@@ -265,7 +265,7 @@ class AddWatchChannelDialog(customtkinter.CTkToplevel):
 
 
 class BackFillDialog(customtkinter.CTkToplevel):
-    def __init__(self, parent, items: list, on_confirm, on_cancel):
+    def __init__(self, parent, items: list, on_confirm, on_cancel, title="Existing Videos", header_text=None, skip_text="Skip (watch only)", confirm_text="Confirm"):
         super().__init__(parent)
         apply_window_icon(self)
 
@@ -273,6 +273,11 @@ class BackFillDialog(customtkinter.CTkToplevel):
 
         self._dialog_box_height: int = 420
         self._dialog_box_width: int = 420
+
+        self._title_text = title
+        self._header_text = header_text
+        self._skip_text = skip_text
+        self._confirm_text = confirm_text
 
         self._on_confirm = on_confirm
         self._on_cancel = on_cancel
@@ -288,7 +293,7 @@ class BackFillDialog(customtkinter.CTkToplevel):
         self._add_widgets(items)
 
     def _setup_window(self, parent):
-        self.title("Existing Videos")
+        self.title(self._title_text)
 
         screen_width = parent.winfo_screenwidth()
         screen_height = parent.winfo_screenheight()
@@ -311,8 +316,9 @@ class BackFillDialog(customtkinter.CTkToplevel):
         self._add_action_buttons()
 
     def _add_header(self, items: list):
+        text = self._header_text or f"{len(items)} existing videos found. Download now, or leave for later?"
         header = customtkinter.CTkLabel(
-            self, text=f"{len(items)} existing videos found. Download now, or leave for later?",
+            self, text=text,
             font=customtkinter.CTkFont(size=13, weight="bold"), wraplength=380, justify="left",
         )
         header.grid(row=0, column=0, sticky="w", padx=20, pady=(20, 10))
@@ -355,7 +361,7 @@ class BackFillDialog(customtkinter.CTkToplevel):
         btn_row.grid_columnconfigure((0, 1), weight=1)
 
         skip_button = customtkinter.CTkButton(
-            btn_row, text="Skip (watch only)", fg_color="transparent", border_width=1,
+            btn_row, text=self._skip_text, fg_color="transparent", border_width=1,
             command=lambda: self._finish([]),
         )
         skip_button.grid(row=0, column=0, sticky="ew", padx=(0, 8))

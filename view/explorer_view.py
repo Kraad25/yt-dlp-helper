@@ -60,6 +60,10 @@ class ExplorerView(BaseView):
         self._drag_state = None
         self._drop_line = None
 
+        self._prompt_queue: list = []
+        self._prompt_open = False
+        self._new_counts: dict[str, int] = {}
+
         self._explore_controller: ExploreController = None
         self._folder_controller: FolderController = None
         self._settings_controller: SettingsController = None
@@ -75,6 +79,9 @@ class ExplorerView(BaseView):
         self._settings_controller = settings_controller
         self._explore_controller.set_on_queue_update_callback(self._on_queue_update)
 
+        self._explore_controller.set_on_new_items_callback(
+            lambda watch, items: self._thread_dispatcher.post(self._on_new_items_found, watch, items)
+        )
         self._refresh_watchlist()        
 
     def set_base_folder_path(self, path: str):
@@ -711,6 +718,7 @@ class ExplorerView(BaseView):
             
     ### Watch list rendering functions
     def _refresh_watchlist(self):
+        self._new_counts = self._explore_controller.get_new_item_counts()
         self._fill_watchlist(self._active_watchlist_frame, self._explore_controller.get_watches(True), is_active=True)
         self._fill_watchlist(self._paused_watchlist_frame, self._explore_controller.get_watches(False), is_active=False)
 
@@ -743,9 +751,13 @@ class ExplorerView(BaseView):
             wraplength=80, font=customtkinter.CTkFont(size=11),
         ).grid(row=0, column=1, sticky="w", padx=(2, 2), pady=4)
 
-        self._create_watch_icon(row, "⏸" if is_active else "▶", column=2, command=lambda: self._on_watch_pause_clicked(watch, is_active),) # Active/Pause
-        self._create_watch_icon(row, "✎", column=3, command=lambda: self._on_watch_edit_clicked(watch)) # Edit
-        self._create_watch_icon(row, "🗑", column=4, padx=(0, 6), command=lambda: self._on_watch_remove_clicked(watch),) # Delete
+        count = self._new_counts.get(watch["section_url"], 0)
+        if count:
+            self._create_new_badge(row, count, watch)
+
+        self._create_watch_icon(row, "⏸" if is_active else "▶", column=3, command=lambda: self._on_watch_pause_clicked(watch, is_active),) # Active/Pause
+        self._create_watch_icon(row, "✎", column=4, command=lambda: self._on_watch_edit_clicked(watch)) # Edit
+        self._create_watch_icon(row, "🗑", column=5, padx=(0, 6), command=lambda: self._on_watch_remove_clicked(watch),) # Delete
 
     def _create_watch_icon(self, parent, glyph: str, column: int, cursor: str = "hand2", padx=0, command=None):
         muted = ("gray55", "gray45")
@@ -762,6 +774,26 @@ class ExplorerView(BaseView):
         button.bind("<Enter>", lambda e: button.configure(text_color=accent), add="+")
         button.bind("<Leave>", lambda e: button.configure(text_color=muted), add="+")
         return button
+
+    def _create_new_badge(self, parent, count: int, watch: dict):
+        accent = customtkinter.ThemeManager.theme["CTkButton"]["fg_color"]
+        badge = customtkinter.CTkButton(
+            parent, text=str(count), width=22, height=16, corner_radius=8,
+            fg_color=accent, hover_color=customtkinter.ThemeManager.theme["CTkButton"]["hover_color"],
+            text_color="#FFFCF6", font=customtkinter.CTkFont(size=10, weight="bold"),
+            cursor="hand2",
+            command=lambda: self._on_new_badge_clicked(watch),
+        )
+        badge.grid(row=0, column=2, padx=(0, 4))
+
+    def _on_new_badge_clicked(self, watch: dict):
+        rows = self._explore_controller.get_new_items(watch["section_url"])
+        if not rows:
+            self._refresh_watchlist()
+            return
+
+        items = [{"id": row["item_id"], "title": row["title"]} for row in rows]
+        self._on_new_items_found(watch, items)
 
     ### Search event completion handlers
     def _on_results_ready(self, batch: list, has_more: bool):
@@ -834,6 +866,59 @@ class ExplorerView(BaseView):
 
     def _on_backfill_cancelled(self):
         self.update_status("Cancelled, nothing added to your watch list")
+
+    ### New items prompt from poller
+    def _on_new_items_found(self, watch: dict, items: list):
+        if any(w["section_url"] == watch["section_url"] for w, _ in self._prompt_queue):
+            return
+        
+        self._refresh_watchlist()
+        
+        self._prompt_queue.append((watch, items))
+        self._show_next_prompt()
+
+    def _show_next_prompt(self):
+        if self._prompt_open or not self._prompt_queue:
+            return
+
+        watch, items = self._prompt_queue.pop(0)
+        self._prompt_open = True
+
+        count = len(items)
+        if count == 1:
+            header = f"Found a new release in {watch['section_name']}"
+        else:
+            header = f"Found {count} new releases in {watch['section_name']}"
+
+        BackFillDialog(
+            self,
+            items=items,
+            on_confirm=lambda selected, w=watch, i=items: self._on_new_items_answered(w, i, selected),
+            on_cancel=self._on_new_items_dismissed,
+            title="New releases",
+            header_text=header,
+            skip_text="Cancel",
+            confirm_text="Download",
+        )
+
+    def _on_new_items_answered(self, watch: dict, items: list, selected: list):
+        ticked_ids = {item["id"] for item in selected}
+        self._explore_controller.resolve_new_items(
+            watch["section_url"], [item["id"] for item in items], ticked_ids,
+        )
+        if ticked_ids:
+            self.update_status(f"Downloading {len(ticked_ids)} new from {watch['section_name']}")
+        else:
+            self.update_status(f"Ignored new releases in {watch['section_name']}")
+
+        self._refresh_watchlist()
+        self._prompt_open = False
+        self.after(300, self._show_next_prompt)
+
+    def _on_new_items_dismissed(self):
+        self._refresh_watchlist()
+        self._prompt_open = False
+        self.after(300, self._show_next_prompt)
 
     ### Status Change Handlers
     def _on_queue_update(self):

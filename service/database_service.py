@@ -388,6 +388,18 @@ def set_items_status(section_url: str, item_ids: list[str], status: str) -> bool
         log.error('Set Items Status Failed Url:"%s" Error:"%s"', section_url, e)
         return False
 
+def get_new_item_counts() -> dict[str, int]:
+    try:
+        with db_transaction() as connection:
+            rows = connection.execute(
+                "SELECT section_url, COUNT(*) AS total FROM items WHERE item_status = ? GROUP BY section_url",
+                (ITEM_STATUS_NEW,),
+            ).fetchall()
+            return {row["section_url"]: row["total"] for row in rows}
+    except sqlite3.Error as e:
+        log.error('Get New Item Counts Failed Error:"%s"', e)
+        return {}
+
 # Private Methods
 def _clean_url(url: str) -> str:
     return url.strip().rstrip("/")

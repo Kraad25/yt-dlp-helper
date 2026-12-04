@@ -17,6 +17,7 @@ from service.watch_poller_service import WatchPoller
 from service.database_service import (
     add_watch_with_items, is_watching, get_active_or_paused_watch_list,
     set_watch_active, delete_watch, reorder_watches, update_watch_settings,
+    set_items_status, get_new_item_counts, get_new_items,
     ITEM_STATUS_IGNORED, ITEM_STATUS_QUEUED,
 )
 
@@ -58,6 +59,7 @@ class ExploreController:
         self._on_queue_update: Callable | None = None
         self._backfill = BackfillFeeder(self._push_backfill_item)
         self._poller = WatchPoller(self._youtube_service, self._on_new_items_found)
+        self._on_new_items: Callable | None = None
 
         self._queue = DownloadQueue(
             download_workers=settings_controller.get_parallel_downloads(),
@@ -76,6 +78,26 @@ class ExploreController:
 
     def set_on_queue_update_callback(self, callback: Callable):
         self._on_queue_update = callback
+
+    def set_on_new_items_callback(self, callback: Callable):
+        self._on_new_items = callback
+
+    def get_new_item_counts(self) -> dict[str, int]:
+        return get_new_item_counts()
+
+    def get_new_items(self, section_url: str) -> list[dict]:
+        return get_new_items(section_url)
+
+    def resolve_new_items(self, section_url: str, all_ids: list[str], ticked_ids: set):
+        ticked = [item_id for item_id in all_ids if item_id in ticked_ids]
+        ignored = [item_id for item_id in all_ids if item_id not in ticked_ids]
+
+        set_items_status(section_url, ticked, ITEM_STATUS_QUEUED)
+        set_items_status(section_url, ignored, ITEM_STATUS_IGNORED)
+        watch_log.info('New Items Answered Url:"%s" Queued:%s Ignored:%s', section_url, len(ticked), len(ignored))
+
+        if ticked:
+            threading.Thread(target=self._backfill.fill, daemon=True).start()
 
     def get_queue_status(self):
         status = self._queue.counts()
@@ -295,6 +317,8 @@ class ExploreController:
         watch_log.info('New Items Found Name:"%s" Count:%s', watch["section_name"], len(items))
         if watch["auto_download"]:
             self._backfill.fill()
+        elif self._on_new_items:
+            self._on_new_items(watch, items)
         
     def _begin_request(self) -> threading.Event:
         self._active_stale.set()
