@@ -23,12 +23,18 @@ PAUSE_MIN_SECONDS = 120
 PAUSE_MAX_SECONDS = 300
 MAX_IDLE_SECONDS = 60
 
+BACKOFF_MINUTES = [30, 60, 120]
+BLOCK_MARKERS = ("429", "too many requests", "not a bot")
+
 class WatchPoller:
     def __init__(self, youtube_service: YoutubeService, on_new_items: Callable[[dict, list[dict]], None] | None = None):
         self._youtube = youtube_service
         self._on_new_items = on_new_items
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+
+        self._closed_until = 0.0
+        self._backoff_step = 0
 
     # Public Methods
     def start(self):
@@ -50,6 +56,11 @@ class WatchPoller:
             return
 
         while not self._stop.is_set():
+            closed_for = self._closed_until - time.time()
+            if closed_for > 0:
+                self._stop.wait(min(closed_for, MAX_IDLE_SECONDS))
+                continue
+
             watch = get_next_due_watch()
             if watch is None:
                 self._stop.wait(self._idle_seconds())
@@ -69,8 +80,13 @@ class WatchPoller:
             new_items = self._check_watch(watch)
         except Exception as e:
             log.error('Check Failed Name:"%s" Error:"%s"', watch["section_name"], e)
-            mark_watch_checked(watch["section_url"])
+            if self._is_blocked(e):
+                self._start_backoff()
+            else:
+                mark_watch_checked(watch["section_url"])  # retry at its next due time
             return
+
+        self._backoff_step = 0  # one clean check resets the backoff
 
         if new_items and self._on_new_items:
             try:
@@ -120,3 +136,13 @@ class WatchPoller:
             if len(items) < PAGE_SIZE or any(item["id"] in known for item in items):
                 break
         return collected
+
+    def _is_blocked(self, error: Exception) -> bool:
+        text = str(error).lower()
+        return any(marker in text for marker in BLOCK_MARKERS)
+
+    def _start_backoff(self):
+        minutes = BACKOFF_MINUTES[min(self._backoff_step, len(BACKOFF_MINUTES) - 1)]
+        self._backoff_step += 1
+        self._closed_until = time.time() + minutes * 60
+        log.warning("Polling Paused Minutes:%s", minutes)
