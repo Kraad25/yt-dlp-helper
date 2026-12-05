@@ -1,48 +1,43 @@
 import os
-import sys
 import json
-from pathlib import Path
-from tkinter import filedialog
 
-def _get_app_root() -> Path:
-    if hasattr(sys, "_MEIPASS"):
-        return Path(sys._MEIPASS)
-    return Path(__file__).resolve().parent.parent  # model/ -> root
+from core.paths import user_data_dir
+from core.job_logger import JobLogger
+
+log = JobLogger("folder")
 
 class FolderModel:
-    def __init__(self):
-        app_root = _get_app_root()
-        config_dir = app_root / "config"
+    def __init__(self, key: str):
+        config_dir = user_data_dir() / "config"
         config_dir.mkdir(exist_ok=True)
         self._config_path = (config_dir / "folder_config.json")
-        self._config = self._load_config()
+
+        self._key = key
 
     # Public Methods
-    def browse_folder(self) -> str | None:
-        initial_dir = self.get_base_directory()
-        selected_folder = filedialog.askdirectory(initialdir=initial_dir)
-        if selected_folder:
-            self._set_base_directory(selected_folder)
-            return selected_folder
-        return self.get_base_directory()
-
-    def get_base_directory(self):
-        return self._config.get("base_dir")
+    def get_base_directory(self) -> str | None:
+        return self._read_config().get(self._key) or None
     
+    def set_base_directory (self, path: str):
+        config = self._read_config()
+        config[self._key] = path
+        self._write_config(config)
+
     # Private Methods    
-    def _set_base_directory (self, path: str):
-        self._config["base_dir"] = path
-        self._save_config()
-
-    def _load_config(self):
-        if os.path.exists(self._config_path):
-            with open(self._config_path, 'r') as f:
+    def _read_config(self) -> dict:
+        try:
+            with open(self._config_path, "r") as f:
                 return json.load(f)
-        
-        default_path = os.path.expanduser("~/Documents")
-        default_path = default_path.replace("\\", "/")
-        return {"base_dir": default_path}
+            
+        except FileNotFoundError:
+            return {}
 
-    def _save_config(self):
-        with open(self._config_path, 'w') as f:
-            json.dump(self._config, f, indent=4)
+        except (json.JSONDecodeError, OSError) as e:
+            log.warning('Folder Config Unreadable, using defaults Error:"%s"', e)
+            return {}
+
+    def _write_config(self, config: dict):
+        temp_path = self._config_path.with_suffix(".temp")
+        with open(temp_path, "w") as f:
+            json.dump(config, f, indent=4)
+        os.replace(temp_path, self._config_path)

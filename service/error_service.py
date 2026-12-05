@@ -1,51 +1,59 @@
+import errno
+import re
+
 class ErrorHandlingService:
-    def __init__(self):
-        self._patterns = {
-            # Download errors
-            "is not a valid url": "Invalid URL format",
-            "video unavailable": "Video is unavailable",
-            "private": "Video is private",
-            "age": "Video is age-restricted",
-            "geo": "Video is not available in your region",
-            "403": "Access denied (403)",
-            "404": "Video not found (404)",
-            "no formats": "No video formats available",
-            
-            # FFmpeg/Transcoding errors
-            "ffmpeg": "FFmpeg error - check installation",
-            "probe failed": "Cannot read video file",
-            "transcoding failed": "Failed to process video",
-            "codec": "Unsupported video codec",
-            
-            # File/System errors
-            "permission denied": "Permission denied - check folder access",
-            "no space": "Not enough disk space",
-            "disk full": "Not enough disk space",
-            "file not found": "File not found - may have been moved",
-            "read-only": "Folder is read-only",
-        }
+    RULES = [
+        (r"confirm your age|age[- ]restricted", "Video is age-restricted"),
+        (r"private video", "Video is private"),
+        (r"not available in your (country|region)", "Video is not available in your region"),
+        (r"video is unavailable", "Video is unavailable"),
+        (r"is not a valid url|unsupported url", "Invalid URL format"),
+        (r"HTTP Error 403\b", "Access denied (403)"),
+        (r"HTTP Error 404\b", "Video not found (404)"),
+        (r"requested format is not available|no video formats", "No video formats available"),
+        (r"no space left|disk full", "Not enough disk space"),
+        (r"read-only", "Folder is read-only"),
+        (r"probe failed", "Cannot read video file"),
+        (r"ffmpeg error", "FFmpeg failed while processing the video"),
+        (r"transcoding failed", "Failed to process video"),
+        (r"members-only|available to this channel's members|join this channel", "Members-only video"),
+    ]
 
-    def handle_error(self, update_status, error: Exception=None, custom_msg: str=None):
-        if custom_msg is not None:
-            update_status(custom_msg)
-            return
-        
+    PERMANENT_MESSAGES = {
+        "Members-only video",
+        "Video is private",
+        "Video is unavailable",
+        "Video is age-restricted",
+        "Video is not available in your region",
+        "Video not found (404)",
+        "Invalid URL format",
+    }
+
+    def classify_error(self, error: Exception = None) -> str:
         if error is None:
-            update_status("Error: Unknown")
-            return
+            return "Error: Unknown"
 
-        error_str = str(error).lower()
+        if isinstance(error, PermissionError):
+            return "Error: Permission denied - check folder access"
+        if isinstance(error, FileNotFoundError):
+            return "Error: File not found - may have been moved"
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            return "Error: Not enough disk space"
 
-        # Special-Case: Exceptions raised on purpose
-        if "cancelled by user" in error_str:
-            update_status("Download cancelled")
-            return
-        
-        # Generic Errors
-        for pattern, value in self._patterns.items():
-            if pattern in error_str:
-                update_status(f"Error: {value}")
-                return
-            
-        # Fallback
-        update_status(f"RawError: {str(error)}")
+        text = str(error)
+        if "cancelled by user" in text.lower():
+            return "Download cancelled"
+
+        for pattern, message in self.RULES:
+            if re.search(pattern, text, re.I):
+                return f"Error: {message}"
+
+        return f"Error: {self._strip_ytdlp_prefix(text)}"
+
+    def is_permanent(self, shown_message: str) -> bool:
+        return any(message in shown_message for message in self.PERMANENT_MESSAGES)
+
+    def _strip_ytdlp_prefix(self, text: str) -> str:
+        text = re.sub(r"^\s*ERROR:\s*", "", text)
+        text = re.sub(r"^\[[^\]]+\]\s+[^\s:]+:\s*", "", text)
+        return text.strip()

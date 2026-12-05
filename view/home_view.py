@@ -1,18 +1,18 @@
-import customtkinter
-from typing import Callable
+import tkinter as tk
+from tkinter import filedialog
 
-from view.BaseView import BaseView
-from view.custom_combobox import CustomComboBox
+import customtkinter
+
+from view.base_view import BaseView
+from view.quality_selector import QualitySelector
 
 from controller.folder_controller import FolderController
 from controller.download_controller import DownloadController
-
-class Mode:
-    MP3 = 1
-    MP4 = 2
+from controller.settings_controller import EncoderScope
 
 class HomeView(BaseView):
 
+    # Grid layout rows
     ROW_HEADER = 0
     ROW_URL_LABEL = 1
     ROW_URL_ENTRY = 2
@@ -25,7 +25,7 @@ class HomeView(BaseView):
     ROW_ACTIONS = 9
 
     def __init__(self, parent):
-        self._mode_var = customtkinter.IntVar(value=Mode.MP3)  # Default to Mp3
+        self._mode_var = customtkinter.IntVar(value=QualitySelector.MP3)  # Default to Mp3
         self._seg_button_var = customtkinter.StringVar(value="🎵 Mp3")
 
         self._url_entry = None
@@ -38,8 +38,8 @@ class HomeView(BaseView):
         self._download_controller: DownloadController = None
         self._folder_controller: FolderController = None
 
-        self._on_cancel: Callable = None
-        self._video_encoder: str = "CPU"
+        self._current_job = None
+        self._thread_dispatcher = None
 
         super().__init__(parent)
 
@@ -48,8 +48,8 @@ class HomeView(BaseView):
         self._download_controller = download_controller
         self._folder_controller = folder_controller
 
-    def set_cancel_callback(self, callback: Callable):
-        self._on_cancel = callback
+    def set_thread_dispatcher(self, dispatcher):
+        self._thread_dispatcher = dispatcher
 
     def set_base_folder_path(self, path: str):
         if self._destination_entry:
@@ -68,9 +68,6 @@ class HomeView(BaseView):
         else:
             self._exit_download_state()
 
-    def set_video_encoder(self, encoder: str):
-        self._video_encoder = encoder
-
     def update_progress(self, value: int):
         if self._progress_bar:
             self._progress_bar.set(value / 100)
@@ -81,36 +78,43 @@ class HomeView(BaseView):
 
     # Event Handlers
     def _on_download_clicked(self):
+        if self._download_button.cget("state") == "disabled":
+            return
+        
         data = self._get_form_data()
         path = data.get("path", "")
 
-        self._download_controller.download_requested(
+        self._current_job = self._download_controller.download_requested(
             data,
             path,
-            self._video_encoder,
-            self.set_download_enabled,
-            self.set_cancel_enabled,
-            self.update_progress,
-            self.update_status
+            EncoderScope.HOME,
+            self._thread_dispatcher.wrap(self.set_download_enabled),
+            self._thread_dispatcher.wrap(self.set_cancel_enabled),
+            self._thread_dispatcher.wrap(self.update_progress),
+            self._thread_dispatcher.wrap(self.update_status),
         )
 
+        if self._current_job:
+            self._folder_controller.store_destination_path(path)
+
     def _on_browse_clicked(self):
-        self._folder_controller.browse_folder()
+        selected = filedialog.askdirectory(initialdir=self._folder_controller.get_base_directory())
+        self._folder_controller.store_destination_path(selected)
 
     def _on_segmented_change(self, value):
         if "Mp3" in value:
-            self._mode_var.set(Mode.MP3)
+            self._mode_var.set(QualitySelector.MP3)
         else:
-            self._mode_var.set(Mode.MP4)
+            self._mode_var.set(QualitySelector.MP4)
         self._on_mode_change()
 
     def _on_mode_change(self):
-        mode = "mp3" if self._mode_var.get() == Mode.MP3 else "mp4"
+        mode = "mp3" if self._mode_var.get() == QualitySelector.MP3 else "mp4"
         self._quality_selector.switch_mode(mode)
 
     def _on_cancel_clicked(self):
-        if self._on_cancel:
-            self._on_cancel()
+        if self._current_job:
+            self._download_controller.cancel_download(self._current_job)
 
     def _enter_download_state(self):
         self._download_button.grid_configure(column=0, columnspan=1)
@@ -126,7 +130,7 @@ class HomeView(BaseView):
 
     # Private Methods
     def _setup_style(self):
-        pass  # CTk widgets are themed via themes/warm_refined.json
+        pass  # CTk widgets are themed via custom_themes/warm_refined.json
 
     def _create_widgets(self):
         self.grid_columnconfigure(0, weight=1)
@@ -148,7 +152,8 @@ class HomeView(BaseView):
             self,
             text="Media Downloader",
             font=customtkinter.CTkFont(size=18, weight="bold"),
-        ).grid(row=self.ROW_HEADER, column=0, columnspan=2, pady=(20, 15))
+        )
+        title.grid(row=self.ROW_HEADER, column=0, columnspan=2, pady=(20, 15))
 
         return title
 
@@ -158,6 +163,10 @@ class HomeView(BaseView):
 
         url_entry = customtkinter.CTkEntry(self, placeholder_text="Paste a supported URL")
         url_entry.grid(row=self.ROW_URL_ENTRY, column=0, columnspan=2, sticky="ew", padx=30, pady=(2, 15))
+
+        self._attach_entry_context_menu(url_entry) # enables right click option for cut, copy, paste and select all
+        url_entry.bind("<Return>", lambda event: self._on_download_clicked())
+
         return url_entry
 
     def _create_destination_input(self):
@@ -200,7 +209,7 @@ class HomeView(BaseView):
         quality_label = customtkinter.CTkLabel(group, text="Quality", font=customtkinter.CTkFont(size=13, weight="bold"), text_color="gray50")
         quality_label.grid(row=0, column=1, sticky="e", padx=(30, 0))
 
-        quality_selector = CustomComboBox(group, self._mode_var, width=130)
+        quality_selector = QualitySelector(group, width=130)
         quality_selector.widget.grid(row=0, column=2, sticky="w", padx=(15, 0), pady=(2, 0))
 
         return segmented_button, quality_selector
@@ -250,13 +259,32 @@ class HomeView(BaseView):
 
         return download_button, cancel_button
 
+    def _attach_entry_context_menu(self, entry: customtkinter.CTkEntry):
+        inner = entry._entry  # the tk.Entry inside the CTkEntry
+        menu = tk.Menu(inner, tearoff=0)
+
+        menu.add_command(label="Cut", command=lambda: inner.event_generate("<<Cut>>"))
+        menu.add_command(label="Copy", command=lambda: inner.event_generate("<<Copy>>"))
+        menu.add_command(label="Paste", command=lambda: inner.event_generate("<<Paste>>"))
+        menu.add_separator()
+        menu.add_command(label="Select All", command=lambda: inner.select_range(0, "end"))
+
+        def show_menu(event):
+            inner.focus_set()
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+
+        inner.bind("<Button-3>", show_menu)
+
     def _get_form_data(self):
         destination = self._destination_entry.get().strip() if self._destination_entry else ""
-        path = self._folder_controller.build_target_path(destination, "")
+        path = self._folder_controller.normalize_path(destination)
 
         return {
             "url": self._url_entry.get().strip() if self._url_entry else "",
             "path": path if path else "",
-            "mode": "mp3" if self._mode_var.get() == Mode.MP3 else "mp4",
+            "mode": "mp3" if self._mode_var.get() == QualitySelector.MP3 else "mp4",
             "quality": self._quality_selector.get_value(),
         }

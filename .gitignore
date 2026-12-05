@@ -21,9 +21,18 @@
 *.tcl
 *.enc
 *.msg
+*.db
+*.db-wal
+*.db-shm
 dist/
 libs/
+staging/
 python-embed/
+data/
+config/
+__pycache__/
+.venv/
 
 get-pip.py
 !requirements.txt
+TODO.md

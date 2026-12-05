@@ -1,55 +1,82 @@
+import os
 import sys
+import subprocess
+import logging
 from pathlib import Path
 
+from core.app_logger import AppLogger
+from core.update_applier import apply_staged_ffmpeg
+from core.paths import libs_directory, user_data_dir, resource_dir
+from service.backfill_feeder_service import BackfillFeeder
+
+app_logger = AppLogger()
+app_logger.setup_logging()
+app_logger.install_crash_handlers()
+
 def _bootstrap_libs_path():
-    if getattr(sys, "frozen", False):
-        app_root = Path(sys.executable).resolve().parent
-    else:
-        app_root = Path(__file__).resolve().parent
-    libs_dir = app_root / "libs"
+    libs_dir = libs_directory()
     sys.path.insert(0, str(libs_dir))
 
 _bootstrap_libs_path()
+
+update_waiting_message = apply_staged_ffmpeg()
 
 import tkinter as tk
 from tkinter import messagebox
 import customtkinter as ctk
 
+from core.ui_thread_dispatcher import UiThreadDispatcher
+
 from view.theme import AppTheme
 from view.home_view import HomeView
 from view.explorer_view import ExplorerView
+from view.settings_view import SettingsView
 
 from controller.folder_controller import FolderController
 from controller.download_controller import DownloadController
 from controller.explore_controller import ExploreController
-from service.update_service import UpdateService
+from controller.settings_controller import SettingsController
 
-from service.encoder_test_service import EncoderTestService
+from model.watcher_db_model import initialize_database
 
 VERSION = "1.3.0"
 
+# Locked for now
 MIN_WINDOW_HEIGHT = 600
-MIN_WINDOW_WIDTH = 560
+MIN_WINDOW_WIDTH = 900
 MAX_WINDOW_HEIGHT = 600
 MAX_WINDOW_WIDTH = 900
+
+MANUAL_DOWNLOAD_DIR_KEY = "manual_download_base_dir"
+EXPLORE_DOWNLOAD_DIR_KEY = "explore_download_base_dir"
+BACKFILL_ENABLED = True
+POLLER_ENABLED = True
+
 class App:
     def __init__(self):
         AppTheme.apply_global_theme()
 
         self.root = ctk.CTk()
 
+        app_logger.install_tk_crash_handler(self.root)
+        logging.getLogger("app").info("app start version=%s frozen=%s", VERSION, getattr(sys, "frozen", False))
+
+        self._thread_dispatcher: UiThreadDispatcher = UiThreadDispatcher(self.root)
+
         self._home_view: HomeView = None
         self._explorer_view: ExplorerView = None
+        self._current_view: HomeView | ExplorerView | SettingsView = None
+
+
         self._download_controller: DownloadController = None
         self._explore_controller: ExploreController = None
         self._folder_controller: FolderController = None
         self._explore_folder_controller: FolderController = None
+        self._settings_controller: SettingsController = None
 
-        self._update_service: UpdateService = None
+        self._backfill_feeder: BackfillFeeder = None
 
-        self._encoder_var = tk.StringVar(value="CPU")
-        self._available_encoders: list[dict] = []
-
+        initialize_database()
         self._setup()
 
     def run(self):
@@ -58,18 +85,20 @@ class App:
     def _setup(self):
         self._setup_window()
         self._create_menu_bar()
-        self._initialize_views()
+        self._initialize_views()        
         self._initialize_controllers()
-        self._wire_controllers_to_views()
+        self._wire_controllers_to_views()        
         self._show_home()
-
-        tester = EncoderTestService()
-        tester.list_available_encoder(self._on_encoders_detected)
-        
+       
         try:
-            self.root.iconbitmap('flag.ico')
-        except Exception:
-            pass
+            self.root.iconbitmap(resource_dir()/"flag.ico")
+        except Exception as e:
+            logging.getLogger("app").warning('Icon Not Loaded Error:"%s"', e)
+
+        if BACKFILL_ENABLED:
+            self._explore_controller.start_backfill()
+        if POLLER_ENABLED:
+            self._explore_controller.start_polling()
 
     def _setup_window(self):
         self.root.title(f"Media Downloader {VERSION}")
@@ -87,62 +116,23 @@ class App:
     def _create_menu_bar(self):
         menubar = tk.Menu(self.root)
 
-        file_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label="File", menu=file_menu)
-        file_menu.add_command(label="Home", command=self._show_home)
-        file_menu.add_command(label="Explore Youtube", command=self._show_explore)
-        file_menu.add_separator()
-        file_menu.add_command(label="Update", command=self._check_for_updates)
-        file_menu.add_separator()
-        file_menu.add_command(label="Exit", command=self.root.quit)
+        self._file_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="File", menu=self._file_menu)
+        self._file_menu.add_command(label="Home", command=self._show_home)
+        self._file_menu.add_command(label="Explore Youtube", command=self._show_explore)
+        self._file_menu.add_separator()        
+        self._file_menu.add_command(label="Exit", command=self.root.destroy)
 
-        about_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label="About", menu=about_menu)
-        about_menu.add_command(label="About", command=self._show_about)
+        # About
+        menubar.add_command(label="About", command=self._show_about)
 
-        self._settings_menu = tk.Menu(menubar, tearoff=0)
-        menubar.add_cascade(label="Settings", menu=self._settings_menu)
+        # Settings
+        menubar.add_command(label="Settings", command=self._show_settings)
 
-        # Encoder submenu
-        self._encoder_menu = tk.Menu(self._settings_menu, tearoff=0)
-        self._settings_menu.add_cascade(label="Video encoder", menu=self._encoder_menu)
+        # Log
+        menubar.add_command(label="Logs", command=self._show_log)
 
-        self._encoder_menu.add_radiobutton(
-            label="CPU (default)",
-            variable=self._encoder_var,
-            value="CPU",
-            command=self._on_encoder_selected,
-        )
         self.root.configure(menu=menubar)
-
-    def _on_encoders_detected(self, encoders: list):
-        self._available_encoders = encoders
-
-        self._encoder_menu.delete(0, 'end')
-
-        if not encoders:
-            self._encoder_var.set("CPU")
-            self._encoder_menu.add_radiobutton(
-                label="CPU (default)",
-                variable=self._encoder_var,
-                value="CPU",
-                command=self._on_encoder_selected,
-            )
-            return
-
-        for info in encoders:
-            encoder_type = info["type"]  # "QSV" / "NVENC" / "AMF" / "CPU"
-            label = f"{info.get('name', '')}"
-            self._encoder_menu.add_radiobutton(
-                label=label,
-                variable=self._encoder_var,
-                value=encoder_type,
-                command=lambda: self._on_encoder_selected(info["type"]),
-            )
-
-        first_type = encoders[0]["type"]
-        self._encoder_var.set(first_type)
-        self._on_encoder_selected(first_type)
 
     def _initialize_views(self):
         self._home_view = HomeView(self.root)
@@ -151,14 +141,27 @@ class App:
         self._explorer_view = ExplorerView(self.root)
         self._explorer_view.grid(row=0, column=0, sticky="nsew")
 
+        self._settings_view = SettingsView(self.root)
+        self._settings_view.grid(row=0, column=0, sticky="nsew")
+
+        self._home_view.set_thread_dispatcher(self._thread_dispatcher)
+        self._explorer_view.set_thread_dispatcher(self._thread_dispatcher)
+        self._settings_view.set_thread_dispatcher(self._thread_dispatcher)
+
     def _initialize_controllers(self):
-        self._download_controller = DownloadController()
-        self._folder_controller = FolderController(self._home_view.set_base_folder_path)
-        self._explore_folder_controller = FolderController(self._explorer_view.set_base_folder_path)
-        self._explore_controller = ExploreController(self._download_controller)
-        self._update_service = UpdateService()
+        self._settings_controller = SettingsController()
+        
+        self._download_controller = DownloadController(self._settings_controller)
+        self._explore_controller = ExploreController(self._download_controller, self._settings_controller)
+        
+        self._folder_controller = FolderController(MANUAL_DOWNLOAD_DIR_KEY, self._home_view.set_base_folder_path)
+        self._explore_folder_controller = FolderController(EXPLORE_DOWNLOAD_DIR_KEY, self._explorer_view.set_base_folder_path)        
 
     def _wire_controllers_to_views(self):
+        self._settings_view.set_controllers(self._settings_controller)
+        self._settings_view.set_restart_callback(self._restart_app)
+        self._settings_view.show_startup_notice(update_waiting_message)
+
         self._home_view.set_controllers(
             download_controller=self._download_controller,
             folder_controller=self._folder_controller,
@@ -166,38 +169,57 @@ class App:
         self._explorer_view.set_controllers(
             explore_controller=self._explore_controller,
             folder_controller=self._explore_folder_controller,
+            settings_controller=self._settings_controller,
         )
-                
-        self._home_view.set_cancel_callback(self._download_controller.cancel_download)
 
+    # Views
     def _show_home(self):
+        self._current_view = self._home_view
         self._home_view.tkraise()
 
     def _show_explore(self):
+        self._current_view = self._explorer_view
         self._explorer_view.tkraise()
 
+    def _show_settings(self):
+        self._current_view = self._settings_view
+        self._settings_view.tkraise()
+
+    # About Section
     def _show_about(self):
+        yt_dlp_version = self._settings_controller.get_ytdlp_version()
+        ffmpeg_version = self._settings_controller.get_ffmpeg_version()
+
         messagebox.showinfo(
             "About",
-            f"YouTube Converter {VERSION}\n\n"
-            "This program uses yt-dlp for downloading and processing media.\n"
-            "Project page and supported sites:\n"
-            "https://github.com/yt-dlp/yt-dlp\n\n"
-            "See the yt-dlp repository for full licensing information."
+            f"Media Downloader {VERSION}\n\n"
+            "Download audio (MP3) or video (MP4) from supported sites,\n"
+            "and browse YouTube without leaving the app.\n\n"
+            "Powered by\n"
+            f"   yt-dlp  {yt_dlp_version}\n"
+            f"   ffmpeg  {ffmpeg_version}\n\n"
+            "yt-dlp project and supported sites:\n"
+            "https://github.com/yt-dlp/yt-dlp\n"
+            "See that repository for full licensing information."
         )
 
-    def _check_for_updates(self):        
-        self._home_view.update_status("Checking and Updating")
+    # Show log
+    def _show_log(self):
+        log_dir = user_data_dir() / "logs"
+        if not log_dir.is_dir():
+            messagebox.showinfo("Logs", "No log folder yet.")
+            return
+        os.startfile(log_dir)
+        
+    def _restart_app(self):
+        if getattr(sys, "frozen", False):
+            command = [sys.executable]
+        else:
+            command = [sys.executable, str(Path(__file__).resolve())]
 
-        self._update_service.update_program(update_status = self._change_status_for_updates)
-
-    def _change_status_for_updates(self, message):
-        self._home_view.update_status(message)
-
-    def _on_encoder_selected(self, encoder_type: str = "CPU"):
-        self._home_view.set_video_encoder(encoder_type)
-
-
+        logging.getLogger("app").info("app restart requested")
+        subprocess.Popen(command)
+        self.root.destroy()
 
 if __name__ == "__main__":
     app = App()
