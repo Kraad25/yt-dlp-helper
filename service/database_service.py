@@ -254,7 +254,7 @@ def reset_interrupted_items() -> int:
         log.error('Reset Interrupted Items Failed Error:"%s"', e)
         return 0
 
-def record_item_failure(section_url: str, item_id: str, error: str) -> bool:
+def record_item_failure(section_url: str, item_id: str, error: str, permanent: bool = False) -> bool:
     try:
         with db_transaction() as connection:
             connection.execute(
@@ -262,10 +262,10 @@ def record_item_failure(section_url: str, item_id: str, error: str) -> bool:
                 UPDATE items
                 SET attempts = attempts + 1,
                     last_error = ?,
-                    item_status = CASE WHEN attempts + 1 >= ? THEN ? ELSE ? END
+                    item_status = CASE WHEN ? = 1 OR attempts + 1 >= ? THEN ? ELSE ? END
                 WHERE section_url = ? AND item_id = ?
                 """,
-                (error, MAX_ATTEMPTS, ITEM_STATUS_FAILED, ITEM_STATUS_QUEUED,
+                (error, 1 if permanent else 0, MAX_ATTEMPTS, ITEM_STATUS_FAILED, ITEM_STATUS_QUEUED,
                  _clean_url(section_url), item_id),
             )
         return True

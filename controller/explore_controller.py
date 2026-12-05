@@ -55,6 +55,7 @@ class ExploreController:
         self._cover_cache: dict[str, str] = {}
 
         self._finished_count = 0
+        self._failed_count = 0
         self._finished_lock = threading.Lock()
         self._on_queue_update: Callable | None = None
         self._backfill = BackfillFeeder(self._push_backfill_item)
@@ -103,12 +104,14 @@ class ExploreController:
         status = self._queue.counts()
         with self._finished_lock:
             finished = self._finished_count
+            failed = self._failed_count
 
         return {
             "downloading": status["downloading"],
             "waiting": status["waiting"],
             "transcoding": status["transcoding"] + status["waiting_transcode"],
             "finished": finished,
+            "failed": failed,
         }
 
     def search(self, query: str, on_results: Callable, on_error: Callable = None):
@@ -340,22 +343,26 @@ class ExploreController:
         self._finish(job)
 
     def _finish(self, job):
-        self._add_finished()
+        self._add_finished(failed=bool(job.error))
         if job.on_finished:
             try:
                 job.on_finished(job)
             except Exception as e:
                 job.log.error('Finish Callback Crashed Error:"%s"', e)
 
-    def _add_finished(self):
+    def _add_finished(self, failed: bool = False):
         with self._finished_lock:
-            self._finished_count += 1
+            if failed:
+                self._failed_count += 1
+            else:
+                self._finished_count += 1
 
     def _reset_finished_if_idle(self):
         counts = self._queue.counts()
         if not any(counts.values()):
             with self._finished_lock:
                 self._finished_count = 0
+                self._failed_count = 0
 
     def start_backfill(self):
         self._backfill.start()

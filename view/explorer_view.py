@@ -929,15 +929,19 @@ class ExplorerView(BaseView):
 
         if status["downloading"] == 0 and status["waiting"] == 0 and status["transcoding"] == 0:
             self._queue_label.grid_remove()
-            if status["finished"] > 0:
-                self.update_status(f"Downloaded: {status['finished']} items")
+            if status["finished"] or status["failed"]:
+                text = f"Downloaded: {status['finished']} items"
+                if status["failed"]:
+                    text += f", Failed: {status['failed']} (check log)"
+                self.update_status(text)
             return
 
-        self._queue_label.configure(
-            text=(
-                f"Downloading: {status['downloading']}   Waiting: {status['waiting']}   "
-                f"Transcoding: {status['transcoding']}   Finished: {status['finished']}"
-            )
+        text = (
+            f"Downloading: {status['downloading']}   Waiting: {status['waiting']}   "
+            f"Transcoding: {status['transcoding']}   Finished: {status['finished']}"
         )
+        if status["failed"]:
+            text += f"   Failed: {status['failed']}"
+        self._queue_label.configure(text=text)
         self._queue_label.grid()
             

@@ -1,6 +1,7 @@
 import threading
 from typing import Callable
 
+from service.error_service import ErrorHandlingService
 from service.database_service import (
     claim_next_item, reset_interrupted_items, set_item_status, record_item_failure,
     ITEM_STATUS_QUEUED, ITEM_STATUS_DONE,
@@ -14,6 +15,8 @@ class BackfillFeeder:
     def __init__(self, push_item: Callable[[dict], bool]):
         self._push_item = push_item  # returns True if the queue took it
         self._fill_lock = threading.Lock()
+        self._error = ErrorHandlingService()
+
         self._again = False
 
     # Public Methods
@@ -35,8 +38,12 @@ class BackfillFeeder:
             self._fill_lock.release()
 
     def report_failed(self, item: dict, error: str):
-        record_item_failure(item["section_url"], item["item_id"], error)
-        log.warning('Item Failed Item:"%s" Error:"%s"', item["item_id"], error)
+        permanent = self._error.is_permanent(error)
+        record_item_failure(item["section_url"], item["item_id"], error, permanent)
+        if permanent:
+            log.warning('Item Failed Permanently Item:"%s" Error:"%s"', item["item_id"], error)
+        else:
+            log.warning('Item Failed Item:"%s" Error:"%s"', item["item_id"], error)
 
     def report_result(self, item: dict, cancelled: bool, error: str | None):
         section_url, item_id = item["section_url"], item["item_id"]

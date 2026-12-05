@@ -16,7 +16,18 @@ class ErrorHandlingService:
         (r"probe failed", "Cannot read video file"),
         (r"ffmpeg error", "FFmpeg failed while processing the video"),
         (r"transcoding failed", "Failed to process video"),
+        (r"members-only|available to this channel's members|join this channel", "Members-only video"),
     ]
+
+    PERMANENT_MESSAGES = {
+        "Members-only video",
+        "Video is private",
+        "Video is unavailable",
+        "Video is age-restricted",
+        "Video is not available in your region",
+        "Video not found (404)",
+        "Invalid URL format",
+    }
 
     def classify_error(self, error: Exception = None) -> str:
         if error is None:
@@ -38,6 +49,9 @@ class ErrorHandlingService:
                 return f"Error: {message}"
 
         return f"Error: {self._strip_ytdlp_prefix(text)}"
+
+    def is_permanent(self, shown_message: str) -> bool:
+        return any(message in shown_message for message in self.PERMANENT_MESSAGES)
 
     def _strip_ytdlp_prefix(self, text: str) -> str:
         text = re.sub(r"^\s*ERROR:\s*", "", text)
