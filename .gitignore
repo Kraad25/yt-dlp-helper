@@ -35,4 +35,5 @@ __pycache__/
 
 get-pip.py
 !requirements.txt
+!requirements-dev.txt
 TODO.md
