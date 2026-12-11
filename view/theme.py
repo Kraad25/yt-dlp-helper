@@ -4,7 +4,7 @@ import customtkinter
 from core.paths import resource_dir
 
 class AppTheme:
-    _DEFAULT_THEME_PATH = resource_dir() / "custom_themes" / "warm_refined.json"
+    _DEFAULT_THEME_PATH = resource_dir() / "theme" / "warm_refined.json"
     _DEFAULT_APPEARANCE_MODE = "light" 
 
     def __init__(self):

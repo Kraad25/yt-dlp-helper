@@ -1,12 +1,10 @@
 import pytest
-from view.home_view import HomeView
+from view.pages.home_page import HomePage
 import customtkinter
 
 @pytest.fixture
-def home_view(tk_root, immediate_dispatcher, fake_download_controller, fake_folder_controller):
-    view = HomeView(tk_root)
-    view.set_thread_dispatcher(immediate_dispatcher)
-    view.set_controllers(fake_download_controller, fake_folder_controller)
+def home_view(tk_root, theme, immediate_dispatcher, fake_download_controller, fake_folder_controller):
+    view = HomePage(tk_root, theme, fake_download_controller, fake_folder_controller, immediate_dispatcher)
     yield view
     view.destroy()
 

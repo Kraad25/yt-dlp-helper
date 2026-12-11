@@ -1,0 +1,256 @@
+# ===== PALETTE =========================
+palette:
+  # backgrounds
+  window:         &window         "#ECE5D8"
+  surface:        &surface        "#F4EEDE"
+  sand:           &sand           "#DCD3BE"
+  sand_dark:      &sand_dark      "#CCC1A8"
+  sand_darker:    &sand_darker    "#B8ACA2"
+  sand_hover:     &sand_hover     "#E8DECA"
+  input:          &input          "#FAF5EA"
+  watch_border:   &watch_border   "#A69B82"
+
+  # accent
+  accent:         &accent         "#D85A30"
+  accent_hover:   &accent_hover   "#B84A26"
+  accent_pressed: &accent_pressed "#A03D1C"
+
+  # text
+  text:           &text           "#3A352C"
+  text_on_accent: &text_on_accent "#FFFCF6"
+  text_disabled:  &text_disabled  "#C9BFA9"
+  text_hint:      &text_hint      "#8A8270"
+  danger:         &danger         "#C0392B"
+
+  # Others (Entry text, icon, etc.)
+  muted:          &muted          gray50
+  secondary:      &secondary      gray40
+  strong:         &strong         gray10
+  panel_bg:       &panel_bg       gray88
+  row_bg:         &row_bg         gray85
+  thumb_bg:       &thumb_bg       gray75
+  icon:           &icon           gray55
+  icon_hover_bg:  &icon_hover_bg  gray82
+  tab_active_bg:  &tab_active_bg  gray70
+  white:          &white          white
+
+  label_border:   &label_border   "#979DA2"
+  button_border:  &button_border  "#3E454A"
+
+# ===== THEME ==========================
+theme:
+  # ----- Windows -----
+  CTk:
+    fg_color: *window
+
+  CTkToplevel:
+    fg_color: *window
+
+  # ----- Frames -----
+  CTkFrame:
+    corner_radius: 10
+    border_width: 0
+    fg_color: transparent
+    top_fg_color: transparent
+    border_color: *sand
+
+  page:
+    fg_color: *surface
+
+  sidebar:
+    fg_color: *sand
+
+  panel:
+    fg_color: *panel_bg
+
+  result_row:
+    fg_color: *row_bg
+
+  watch_row:
+    fg_color: *sand
+    border_width: 2
+    border_color: *watch_border
+    corner_radius: 8
+
+  drop_line:
+    fg_color: *accent
+    corner_radius: 0
+
+  # ----- Labels -----
+  CTkLabel:
+    corner_radius: 0
+    border_width: 0
+    fg_color: transparent
+    border_color: *label_border
+    text_color: *text
+
+  label_muted:
+    text_color: *muted
+
+  label_secondary:
+    text_color: *secondary
+
+  label_error:
+    text_color: *danger
+
+  label_placeholder:
+    fg_color: *thumb_bg
+
+  # ----- Buttons -----
+  CTkButton:
+    corner_radius: 10
+    border_width: 0
+    fg_color: *accent
+    hover_color: *accent_hover
+    border_color: *button_border
+    text_color: *text_on_accent
+    text_color_disabled: *text_disabled
+
+  button_ghost:
+    fg_color: transparent
+    border_width: 1
+    text_color: *strong
+
+  button_ghost_dialog:
+    fg_color: transparent
+    border_width: 1
+
+  button_link:
+    fg_color: transparent
+    text_color: *secondary
+    hover: False
+
+  button_icon:
+    corner_radius: 4
+    fg_color: transparent
+    hover_color: *icon_hover_bg
+    text_color: *icon
+
+  button_icon_text_hover:
+    text_color: *accent
+
+  button_badge:
+    corner_radius: 8
+
+  button_nav:
+    fg_color: transparent
+    hover_color: *row_bg
+    text_color: *strong
+
+  button_nav_active:
+    fg_color: *accent
+    text_color: *white
+
+  button_tab_active:
+    fg_color: *tab_active_bg
+    border_width: 0
+    text_color: *strong
+
+  # ----- Inputs -----
+  CTkEntry:
+    corner_radius: 10
+    border_width: 2
+    fg_color: *input
+    border_color: *sand
+    text_color: *text
+    placeholder_text_color: *text_hint
+
+  CTkCheckBox:
+    corner_radius: 6
+    border_width: 3
+    fg_color: *accent
+    border_color: *text_hint
+    hover_color: *accent_hover
+    checkmark_color: *text_on_accent
+    text_color: *text
+    text_color_disabled: *text_disabled
+
+  CTkRadioButton:
+    corner_radius: 1000
+    border_width_checked: 6
+    border_width_unchecked: 3
+    fg_color: *accent
+    border_color: *text_hint
+    hover_color: *accent_hover
+    text_color: *text
+    text_color_disabled: *text_disabled
+
+  CTkOptionMenu:
+    corner_radius: 10
+    fg_color: *accent
+    button_color: *accent_hover
+    button_hover_color: *accent_pressed
+    text_color: *text_on_accent
+    text_color_disabled: *text_disabled
+
+  DropdownMenu:
+    fg_color: *surface
+    hover_color: *sand_hover
+    text_color: *text
+
+  CTkSegmentedButton:
+    corner_radius: 10
+    border_width: 2
+    fg_color: *sand
+    selected_color: *accent
+    selected_hover_color: *accent_hover
+    unselected_color: *sand
+    unselected_hover_color: *sand_dark
+    text_color: *text
+    text_color_disabled: *text_disabled
+
+  # ----- Not Used -----
+  CTkSwitch:
+    corner_radius: 1000
+    border_width: 3
+    button_length: 0
+    fg_color: *sand_dark
+    progress_color: *accent
+    button_color: *input
+    button_hover_color: *sand_hover
+    text_color: *text
+    text_color_disabled: *text_disabled
+
+  # ----- Not Used -----
+  CTkSlider:
+    corner_radius: 1000
+    button_corner_radius: 1000
+    border_width: 6
+    button_length: 0
+    fg_color: *sand_dark
+    progress_color: "#BCAF96"
+    button_color: *accent
+    button_hover_color: *accent_hover
+
+  # ----- Not Used -----
+  CTkTextbox:
+    corner_radius: 10
+    border_width: 0
+    fg_color: *input
+    border_color: *sand
+    text_color: *text
+    scrollbar_button_color: *sand_dark
+    scrollbar_button_hover_color: *sand_darker
+
+  # ----- Others -----
+  CTkProgressBar:
+    corner_radius: 1000
+    border_width: 0
+    fg_color: *sand
+    progress_color: *accent
+    border_color: gray
+
+  CTkScrollbar:
+    corner_radius: 1000
+    border_spacing: 4
+    fg_color: transparent
+    button_color: *sand_dark
+    button_hover_color: *sand_darker
+
+  CTkScrollableFrame:
+    label_fg_color: *sand
+
+  CTkFont:
+    macOS:   {family: SF Display, size: 13, weight: normal}
+    Windows: {family: Segoe UI,   size: 13, weight: normal}
+    Linux:   {family: Roboto,     size: 13, weight: normal}

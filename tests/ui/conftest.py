@@ -3,19 +3,22 @@ from unittest.mock import create_autospec
 import pytest
 import customtkinter
 
-from view.theme import AppTheme
+from theme.theme import Theme
 from controller.download_controller import DownloadController
 from controller.folder_controller import FolderController
 
+@pytest.fixture(scope="session")
+def theme():
+    theme = Theme()
+    theme.apply()          # must run before any widget exists
+    return theme
 
 @pytest.fixture(scope="session")
-def tk_root():
-    AppTheme.apply_global_theme()
+def tk_root(theme):
     root = customtkinter.CTk()
     root.withdraw()
     yield root
     root.destroy()
-
 
 class ImmediateDispatcher:
     def post(self, fn, *args, **kwargs):
@@ -29,11 +32,9 @@ class ImmediateDispatcher:
 def immediate_dispatcher():
     return ImmediateDispatcher()
 
-
 @pytest.fixture
 def fake_download_controller():
     return create_autospec(DownloadController, instance=True)
-
 
 @pytest.fixture
 def fake_folder_controller():
