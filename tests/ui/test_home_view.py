@@ -1,6 +1,6 @@
 import pytest
 from view.pages.home_page import HomePage
-import customtkinter
+from helpers import find_button, find_entry, find_label
 
 @pytest.fixture
 def home_view(tk_root, theme, immediate_dispatcher, fake_download_controller, fake_folder_controller):
@@ -79,32 +79,6 @@ def test_status_reported_by_the_controller_is_shown_to_the_user(home_view, fake_
     assert find_label(home_view, "Downloading: 20%")
 
 ## Helpers
-def find_all(widget, kind):
-    found = []
-    for child in widget.winfo_children():
-        if isinstance(child, kind):
-            found.append(child)
-        found.extend(find_all(child, kind))     # look inside this child too
-    return found
-
-def find_entry(root, placeholder_part):
-    for entry in find_all(root, customtkinter.CTkEntry):
-        if placeholder_part in entry.cget("placeholder_text"):
-            return entry
-    raise AssertionError(f"no entry with placeholder containing {placeholder_part!r}")
-
-def find_button(root, text_part):
-    for button in find_all(root, customtkinter.CTkButton):
-        if text_part in button.cget("text"):
-            return button
-    raise AssertionError(f"no button with text containing {text_part!r}")
-
-def find_label(root, text_part):
-    for label in find_all(root, customtkinter.CTkLabel):
-        if text_part in label.cget("text"):
-            return label
-    raise AssertionError(f"no label with text containing {text_part!r}")
-
 def fill_form(view, url="https://youtu.be/abc", folder="C:/music"):
     find_entry(view, "URL").insert(0, url)
     find_entry(view, "destination").insert(0, folder)
