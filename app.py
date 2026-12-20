@@ -29,9 +29,11 @@ from core.ui_thread_dispatcher import UiThreadDispatcher
 
 from view.theme import AppTheme
 from theme.theme import Theme
+
 from view.pages.home_page import HomePage
+from view.pages.setting_page import SettingPage
+
 from view.explorer_view import ExplorerView
-from view.settings_view import SettingsView
 
 from controller.folder_controller import FolderController
 from controller.download_controller import DownloadController
@@ -67,8 +69,9 @@ class App:
         self._thread_dispatcher: UiThreadDispatcher = UiThreadDispatcher(self.root)
 
         self._home_page: HomePage = None
+        self._setting_page: SettingPage = None
         self._explorer_view: ExplorerView = None
-        self._current_view: HomePage | ExplorerView | SettingsView = None
+        self._current_view: HomePage | ExplorerView | SettingPage = None
 
 
         self._download_controller: DownloadController = None
@@ -91,6 +94,7 @@ class App:
         self._initialize_views()        
         self._initialize_controllers()
         self._create_home_page()
+        self._create_setting_page()
         self._wire_controllers_to_views()        
         self._show_home()
        
@@ -142,11 +146,7 @@ class App:
         self._explorer_view = ExplorerView(self.root)
         self._explorer_view.grid(row=0, column=0, sticky="nsew")
 
-        self._settings_view = SettingsView(self.root)
-        self._settings_view.grid(row=0, column=0, sticky="nsew")
-
         self._explorer_view.set_thread_dispatcher(self._thread_dispatcher)
-        self._settings_view.set_thread_dispatcher(self._thread_dispatcher)
 
     def _initialize_controllers(self):
         self._settings_controller = SettingsController()
@@ -167,11 +167,11 @@ class App:
 
         self._folder_controller.add_base_folder_listener(self._home_page.set_base_folder_path)
 
-    def _wire_controllers_to_views(self):
-        self._settings_view.set_controllers(self._settings_controller)
-        self._settings_view.set_restart_callback(self._restart_app)
-        self._settings_view.show_startup_notice(update_waiting_message)
+    def _create_setting_page(self):
+        self._setting_page = SettingPage(self.root, self._theme, self._settings_controller, self._thread_dispatcher, self._restart_app, update_waiting_message)
+        self._setting_page.grid(row=0, column=0, sticky="nsew")        
 
+    def _wire_controllers_to_views(self):  
         self._explorer_view.set_controllers(
             explore_controller=self._explore_controller,
             folder_controller=self._explore_folder_controller,
@@ -188,8 +188,8 @@ class App:
         self._explorer_view.tkraise()
 
     def _show_settings(self):
-        self._current_view = self._settings_view
-        self._settings_view.tkraise()
+        self._current_view = self._setting_page
+        self._setting_page.tkraise()
 
     # About Section
     def _show_about(self):

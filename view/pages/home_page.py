@@ -27,7 +27,7 @@ class HomePage(customtkinter.CTkFrame):
         self._download_button = None
         self._cancel_button = None
 
-        self._setup_page(theme)        
+        self._setup_page(theme)
 
     # Public Methods
     def set_base_folder_path(self, path: str):

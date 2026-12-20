@@ -1,16 +1,17 @@
 import pytest
 from unittest.mock import Mock, ANY
 
-from view.settings_view import SettingsView
+from view.pages.setting_page import SettingPage
 
 from helpers import find_menu, choose, find_entry, find_label, find_button, is_shown
 
 @pytest.fixture
-def setting_view(tk_root, fake_setting_controller, immediate_dispatcher):
-    view = SettingsView(tk_root)
-    view.set_thread_dispatcher(immediate_dispatcher)
-    view.set_controllers(fake_setting_controller)
-    
+def restart_callback():
+    return Mock()
+
+@pytest.fixture
+def setting_view(tk_root, theme, fake_setting_controller, immediate_dispatcher, restart_callback):
+    view = SettingPage(tk_root, theme, fake_setting_controller, immediate_dispatcher, restart_callback)
     yield view
     view.destroy()
 
@@ -184,10 +185,7 @@ def test_shows_explore_page_when_clicked_and_not_other_pages(setting_view):
     assert not is_shown(general, setting_view)
     assert not is_shown(home_page, setting_view)
 
-def test_restart_button_asks_the_app_to_restart(setting_view):
-    restart_callback = Mock()
-    setting_view.set_restart_callback(restart_callback)
-
+def test_restart_button_asks_the_app_to_restart(setting_view, restart_callback):
     find_button(setting_view, "Restart now").invoke()
 
     restart_callback.assert_called_once()

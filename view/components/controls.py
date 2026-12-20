@@ -3,6 +3,8 @@ from tkinter import filedialog
 
 import customtkinter
 
+from typing import Callable
+
 LABEL_SIZE = 13
 STATUS_SIZE = 12
 ICON_SIZE = 16
@@ -12,7 +14,7 @@ BROWSE_HEIGHT = 28
 MODE_BAR_WIDTH = 180
 MODE_BAR_HEIGHT = 36
 QUALITY_WIDTH = 130
-
+ 
 MODE_LABELS = {"mp3": "🎵 Mp3", "mp4": "🎬 Mp4"}
 
 # Context Menu
@@ -79,7 +81,7 @@ class LabeledEntry(customtkinter.CTkFrame):
         self._entry.focus_set()
 
 class DestinationPicker(customtkinter.CTkFrame):
-    def __init__(self, parent, theme, label: str = "Destination", start_dir=None, on_change=None):
+    def __init__(self, parent, theme, on_change: Callable, label: str = "Destination", start_dir=None):
         super().__init__(parent, fg_color="transparent")
         self.grid_columnconfigure(0, weight=1)
 
@@ -110,8 +112,7 @@ class DestinationPicker(customtkinter.CTkFrame):
         if not selected:
             return
         self.set_destination(selected)
-        if self._on_change:
-            self._on_change(selected)
+        self._on_change(selected)
 
 # Mode and Quality
 class QualitySelector:
@@ -137,9 +138,8 @@ class QualitySelector:
         return self._var.get()
 
 class ModeQualityBar(customtkinter.CTkFrame):
-    def __init__(self, parent, theme, on_change=None):
+    def __init__(self, parent, theme):
         super().__init__(parent, fg_color="transparent")
-        self._on_change = on_change
         self._mode = "mp3"
 
         self._segmented = customtkinter.CTkSegmentedButton(
@@ -171,5 +171,3 @@ class ModeQualityBar(customtkinter.CTkFrame):
     def _on_segment_changed(self, label: str):
         mode = next(key for key, text in MODE_LABELS.items() if text == label)
         self.set(mode)
-        if self._on_change:
-            self._on_change(mode)
