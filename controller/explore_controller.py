@@ -492,6 +492,7 @@ class ExploreController:
             return error
 
         info = {**section_info, "poll_interval": int(section_info["poll_interval"])}
+        print(info, items)
 
         try:
             os.makedirs(info["destination_path"], exist_ok=True)

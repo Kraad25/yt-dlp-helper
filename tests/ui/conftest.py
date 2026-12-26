@@ -5,6 +5,7 @@ import customtkinter
 
 from theme.theme import Theme
 from controller.download_controller import DownloadController
+from controller.explore_controller import ExploreController
 from controller.folder_controller import FolderController
 from controller.settings_controller import SettingsController
 
@@ -70,6 +71,10 @@ def fake_setting_controller():
     fake.get_watch_poll_interval.return_value = 60
 
     return fake
+
+@pytest.fixture
+def fake_explore_controller():
+    return create_autospec(ExploreController, instance=True)
 
 def quality_based_on_mode(mode):
     if mode == "mp3":

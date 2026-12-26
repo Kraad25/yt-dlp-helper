@@ -6,19 +6,30 @@ def find_entry(root, placeholder_part = ""):
         _entry = entry.cget("placeholder_text") or ""
         if placeholder_part in _entry:
             return entry
-    raise AssertionError(f"no entry with placeholder containing {placeholder_part!r}")
+
+    found = [entry.cget("placeholder_text") for entry in _find_all(root, customtkinter.CTkEntry)]
+    raise AssertionError(f"no entry with placeholder containing {placeholder_part!r}, found: {found}")
 
 def find_button(root, text_part):
     for button in _find_all(root, customtkinter.CTkButton):
         if text_part in button.cget("text"):
             return button
-    raise AssertionError(f"no button with text containing {text_part!r}")
+    found = [button.cget("text") for button in _find_all(root, customtkinter.CTkButton)]
+    raise AssertionError(f"no button with text containing {text_part!r}, found: {found}")
+
+def find_checkboxes(root, text_part):
+    for check_box in _find_all(root, customtkinter.CTkCheckBox):
+        if text_part in check_box.cget("text"):
+            return check_box
+    found = [check_box.cget("text") for check_box in _find_all(root, customtkinter.CTkCheckBox)]
+    raise AssertionError(f"no checkboxes with text containing {text_part!r}, found: {found}")
 
 def find_label(root, text_part):
     for label in _find_all(root, customtkinter.CTkLabel):
         if text_part in label.cget("text"):
             return label
-    raise AssertionError(f"no label with text containing {text_part!r}")
+    found = [label.cget("text") for label in _find_all(root, customtkinter.CTkLabel)]
+    raise AssertionError(f"no label with text containing {text_part!r}, found: {found}")
 
 def find_menu(root, choice):
     for menu in _find_all(root, customtkinter.CTkOptionMenu):

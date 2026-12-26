@@ -220,13 +220,13 @@ class ExplorerView(BaseView):
         self.update_status("Loading more...")
         if self._view_mode == ViewMode.SECTION:
             self._explore_controller.show_more_section(
-                self._thread_dispatcher.wrap(self._on_section_items_ready),
-                self._thread_dispatcher.wrap(self._on_browse_error),
+                on_ready=self._thread_dispatcher.wrap(self._on_section_items_ready),
+                on_error=self._thread_dispatcher.wrap(self._on_browse_error),
             )
         else:
             self._explore_controller.show_more_search(
-                self._thread_dispatcher.wrap(self._on_results_ready),
-                self._thread_dispatcher.wrap(self._on_search_error),
+                on_results=self._thread_dispatcher.wrap(self._on_results_ready),
+                on_error=self._thread_dispatcher.wrap(self._on_search_error),
             )
 
     def _on_search_clicked(self):
@@ -240,9 +240,9 @@ class ExplorerView(BaseView):
         self._clear_results()
         self.update_status(f"Searching for '{query}'...")
         self._explore_controller.search(
-            query,
-            self._thread_dispatcher.wrap(self._on_results_ready),
-            self._thread_dispatcher.wrap(self._on_search_error),
+            query=query,
+            on_results=self._thread_dispatcher.wrap(self._on_results_ready),
+            on_error=self._thread_dispatcher.wrap(self._on_search_error),
         )
 
     def _on_channel_clicked(self, channel_url: str, channel_name: str = ""):
@@ -255,9 +255,9 @@ class ExplorerView(BaseView):
         self._clear_results()
         self._set_view_mode(ViewMode.CHANNEL)
         self._explore_controller.browse_channel(
-            channel_url,
-            self._thread_dispatcher.wrap(self._on_sections_ready),
-            self._thread_dispatcher.wrap(self._on_browse_error),
+            channel_url=channel_url,
+            on_ready=self._thread_dispatcher.wrap(self._on_sections_ready),
+            on_error=self._thread_dispatcher.wrap(self._on_browse_error),
         )
 
     def _on_section_tab_clicked(self, section: dict):
@@ -269,9 +269,9 @@ class ExplorerView(BaseView):
         self._render_tab_bar(active_title=section["title"])
         self.update_status(f"Loading {section['title']}...")
         self._explore_controller.browse_section(
-            section["url"],
-            self._thread_dispatcher.wrap(self._on_section_items_ready),
-            self._thread_dispatcher.wrap(self._on_browse_error),
+            section_url=section["url"],
+            on_ready=self._thread_dispatcher.wrap(self._on_section_items_ready),
+            on_error=self._thread_dispatcher.wrap(self._on_browse_error),
         )
  
     def _on_item_right_clicked(self, event, item_data: dict):
@@ -796,7 +796,7 @@ class ExplorerView(BaseView):
         self._on_new_items_found(watch, items)
 
     ### Search event completion handlers
-    def _on_results_ready(self, batch: list, has_more: bool):
+    def _on_results_ready(self, batch: list, has_more: bool):        
         if not batch and self._rows_shown == 0:
             self.update_status("No results found")
             return
@@ -832,7 +832,7 @@ class ExplorerView(BaseView):
         self._open_backfill_dialog(items, truncated)
 
     ### Section and Backfill event handlers
-    def _open_backfill_dialog(self, items: list, truncated: bool):
+    def _open_backfill_dialog(self, items: list, truncated: bool):        
         if not items:
             self.update_status("Nothing to back-fill here.")
             return

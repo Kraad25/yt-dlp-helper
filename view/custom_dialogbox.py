@@ -366,7 +366,7 @@ class BackFillDialog(customtkinter.CTkToplevel):
         )
         skip_button.grid(row=0, column=0, sticky="ew", padx=(0, 8))
 
-        confirm_button = customtkinter.CTkButton(btn_row, text="Confirm", command=lambda: self._finish(self._selected_items()),)
+        confirm_button = customtkinter.CTkButton(btn_row, text=self._confirm_text, command=lambda: self._finish(self._selected_items()),)
         confirm_button.grid(row=0, column=1, sticky="ew")
 
     def _on_tree_clicked(self, event):
