@@ -491,8 +491,7 @@ class ExploreController:
             watch_log.info('Section Not Saved, invalid input Shown:"%s"', error)
             return error
 
-        info = {**section_info, "poll_interval": int(section_info["poll_interval"])}
-        print(info, items)
+        info = {**section_info, "poll_interval": int(section_info["poll_interval"])}        
 
         try:
             os.makedirs(info["destination_path"], exist_ok=True)

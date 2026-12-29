@@ -1,19 +1,16 @@
 import pytest
 from unittest.mock import ANY
 
-from view.explorer_view import ExplorerView
-from view.custom_dialogbox import BackFillDialog
+from view.pages.explore_page import ExplorePage
+from view.dialogs.backfill_dialog import BackFillDialog
 
 from helpers import find_button, find_entry, find_label, is_shown, find_checkboxes
 
 @pytest.fixture
-def explore_view(tk_root, fake_explore_controller, fake_folder_controller, fake_setting_controller, immediate_dispatcher):
-    view = ExplorerView(tk_root)
-    view.set_thread_dispatcher(immediate_dispatcher)
-    view.set_controllers(fake_explore_controller, fake_folder_controller, fake_setting_controller)
-
+def explore_view(tk_root, theme, fake_explore_controller, fake_folder_controller, fake_setting_controller, immediate_dispatcher):
+    view = ExplorePage(tk_root, theme, fake_explore_controller, fake_folder_controller, fake_setting_controller, immediate_dispatcher)
     yield view
-    view.destroy()    
+    view.destroy()
 
 # Searching Tests
 def test_empty_search_query_does_not_call_search(explore_view, fake_explore_controller):
@@ -584,16 +581,16 @@ def search_to_section(explore_view, fake_explore_controller):
     on_ready(sections)
 
 def click_channel(view, url, name):
-    view._on_channel_clicked(url, name)
+    view._results_panel._on_channel_clicked(url, name)
 
 def right_click_download(view, item_data):
     view._on_download_clicked(item_data)
 
 def add_section_to_watchlist(view):
-    view._on_add_section_to_watchlist()
+    view._results_panel._on_add_section_clicked()
 
 def refresh_watch_list(view):
-    view._refresh_watchlist()
+    view._watchlist_panel.refresh()
 
 def open_backfill(view, items, truncated):
     view._open_backfill_dialog(items, truncated)

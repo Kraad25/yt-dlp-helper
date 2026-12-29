@@ -32,8 +32,7 @@ from theme.theme import Theme
 
 from view.pages.home_page import HomePage
 from view.pages.setting_page import SettingPage
-
-from view.explorer_view import ExplorerView
+from view.pages.explore_page import ExplorePage
 
 from controller.folder_controller import FolderController
 from controller.download_controller import DownloadController
@@ -70,8 +69,8 @@ class App:
 
         self._home_page: HomePage = None
         self._setting_page: SettingPage = None
-        self._explorer_view: ExplorerView = None
-        self._current_view: HomePage | ExplorerView | SettingPage = None
+        self._explorer_view: ExplorePage  = None
+        self._current_view: HomePage | ExplorePage  | SettingPage = None
 
 
         self._download_controller: DownloadController = None
@@ -91,11 +90,10 @@ class App:
     def _setup(self):
         self._setup_window()
         self._create_menu_bar()
-        self._initialize_views()        
         self._initialize_controllers()
         self._create_home_page()
+        self._create_explore_page()
         self._create_setting_page()
-        self._wire_controllers_to_views()        
         self._show_home()
        
         try:
@@ -142,12 +140,6 @@ class App:
 
         self.root.configure(menu=menubar)
 
-    def _initialize_views(self):
-        self._explorer_view = ExplorerView(self.root)
-        self._explorer_view.grid(row=0, column=0, sticky="nsew")
-
-        self._explorer_view.set_thread_dispatcher(self._thread_dispatcher)
-
     def _initialize_controllers(self):
         self._settings_controller = SettingsController()
         
@@ -155,7 +147,7 @@ class App:
         self._explore_controller = ExploreController(self._download_controller, self._settings_controller)
         
         self._folder_controller = FolderController(MANUAL_DOWNLOAD_DIR_KEY)
-        self._explore_folder_controller = FolderController(EXPLORE_DOWNLOAD_DIR_KEY, self._explorer_view.set_base_folder_path)    
+        self._explore_folder_controller = FolderController(EXPLORE_DOWNLOAD_DIR_KEY)
 
     def _create_home_page(self):
         self._home_page = HomePage(
@@ -167,16 +159,19 @@ class App:
 
         self._folder_controller.add_base_folder_listener(self._home_page.set_base_folder_path)
 
+    def _create_explore_page(self):
+        self._explore_page = ExplorePage(
+            self.root, self._theme,
+            self._explore_controller, self._explore_folder_controller, self._settings_controller, self._thread_dispatcher,
+        )
+        self._explore_page.grid(row=0, column=0, sticky="nsew")
+        self._explore_page.set_base_folder_path(self._explore_folder_controller.get_base_directory())
+
+        self._explore_folder_controller.add_base_folder_listener(self._explore_page.set_base_folder_path)
+
     def _create_setting_page(self):
         self._setting_page = SettingPage(self.root, self._theme, self._settings_controller, self._thread_dispatcher, self._restart_app, update_waiting_message)
         self._setting_page.grid(row=0, column=0, sticky="nsew")        
-
-    def _wire_controllers_to_views(self):  
-        self._explorer_view.set_controllers(
-            explore_controller=self._explore_controller,
-            folder_controller=self._explore_folder_controller,
-            settings_controller=self._settings_controller,
-        )
 
     # Views
     def _show_home(self):
@@ -184,8 +179,8 @@ class App:
         self._home_page.tkraise()
 
     def _show_explore(self):
-        self._current_view = self._explorer_view
-        self._explorer_view.tkraise()
+        self._current_view = self._explore_page
+        self._explore_page.tkraise()
 
     def _show_settings(self):
         self._current_view = self._setting_page
